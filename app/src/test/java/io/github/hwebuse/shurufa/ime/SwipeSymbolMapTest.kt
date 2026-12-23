@@ -6,7 +6,7 @@ import org.junit.Test
 class SwipeSymbolMapTest {
 
     @Test
-    fun rowCountsAndDefaults_matchSpecAndBaiduReference() {
+    fun rowCountsAndDefaults_matchBaiduReference() {
         val map = SwipeSymbolMap.default()
         assertEquals(10, SwipeSymbolMap.ROW_1_KEYS.size)
         assertEquals(9, SwipeSymbolMap.ROW_2_KEYS.size)
@@ -14,27 +14,28 @@ class SwipeSymbolMapTest {
 
         // 第一排 1-0
         assertEquals("1234567890", SwipeSymbolMap.ROW_1_KEYS.joinToString("") { map.symbolFor(it, true).orEmpty() })
-        // 第二排 @#$%&*()-
-        assertEquals("@#$%&*()-", SwipeSymbolMap.ROW_2_KEYS.joinToString("") { map.symbolFor(it, true).orEmpty() })
-        // 第三排中文（参考百度手机输入法习惯）
-        assertEquals("？", map.symbolFor('z', true))
-        assertEquals("：", map.symbolFor('c', true))
-        assertEquals("；", map.symbolFor('v', true))
-        assertEquals("，", map.symbolFor('n', true))
-        assertEquals("。", map.symbolFor('m', true))
-        assertEquals("~", map.symbolFor('x', true))
-        assertEquals("！", map.symbolFor('b', true))
+        // 第二排对齐标准 Shift 顺序：!@#$%&*()
+        assertEquals("!@#$%&*()", SwipeSymbolMap.ROW_2_KEYS.joinToString("") { map.symbolFor(it, true).orEmpty() })
+        // 第三排中文（对齐百度输入法，保留 - 和 _）
+        assertEquals("'", map.symbolFor('z', true))
+        assertEquals("、", map.symbolFor('x', true))
+        assertEquals("-", map.symbolFor('c', true))
+        assertEquals("_", map.symbolFor('v', true))
+        assertEquals("：", map.symbolFor('b', true))
+        assertEquals("；", map.symbolFor('n', true))
+        assertEquals("？", map.symbolFor('m', true))
     }
 
     @Test
     fun englishMode_convertsFullWidthPunctuationToHalfWidth() {
         val map = SwipeSymbolMap.default()
-        assertEquals("?", map.symbolFor('z', false))
-        assertEquals(":", map.symbolFor('c', false))
-        assertEquals(";", map.symbolFor('v', false))
-        assertEquals(",", map.symbolFor('n', false))
-        assertEquals(".", map.symbolFor('m', false))
-        assertEquals("!", map.symbolFor('b', false))
+        assertEquals("'", map.symbolFor('z', false))
+        assertEquals("/", map.symbolFor('x', false))
+        assertEquals("-", map.symbolFor('c', false))
+        assertEquals("_", map.symbolFor('v', false))
+        assertEquals(":", map.symbolFor('b', false))
+        assertEquals(";", map.symbolFor('n', false))
+        assertEquals("?", map.symbolFor('m', false))
     }
 
     @Test
@@ -52,9 +53,8 @@ class SwipeSymbolMapTest {
         assertEquals(":", restored.symbolFor('d', true))
         assertEquals("、", restored.symbolFor('z', true))
         assertEquals("/", restored.symbolFor('z', false))
-        // Unchanged keys stay at defaults
         assertEquals("1", restored.symbolFor('q', true))
-        assertEquals("。", restored.symbolFor('m', true))
+        assertEquals("？", restored.symbolFor('m', true))
     }
 
     @Test

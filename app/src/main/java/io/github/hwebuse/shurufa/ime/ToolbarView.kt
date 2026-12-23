@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import io.github.hwebuse.shurufa.config.KeyboardPalette
 import io.github.hwebuse.shurufa.engine.Candidate
+import io.github.hwebuse.shurufa.engine.InputMode
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -28,6 +29,7 @@ class ToolbarView(context: Context) : View(context) {
         fun onEmojiClicked()
         fun onClipboardClicked()
         fun onEditPanelClicked()
+        fun onCycleInputMode()
         fun onToggleTraditional()
         fun onSettingsClicked()
         fun onHideKeyboard()
@@ -45,6 +47,7 @@ class ToolbarView(context: Context) : View(context) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var palette: KeyboardPalette = KeyboardPalette.fromContext(context)
+    private var inputMode: InputMode = InputMode.MIXED
     private var traditionalMode: Boolean = false
     private var passwordMode: Boolean = false
     private var undoCharCount: Int = 0
@@ -101,6 +104,7 @@ class ToolbarView(context: Context) : View(context) {
     }
 
     fun updateState(
+        inputMode: InputMode = InputMode.MIXED,
         traditionalMode: Boolean,
         passwordMode: Boolean,
         undoCharCount: Int,
@@ -111,6 +115,7 @@ class ToolbarView(context: Context) : View(context) {
         expanded: Boolean = false
     ) {
         val composingChanged = this.rawComposing != rawComposing
+        this.inputMode = inputMode
         this.traditionalMode = traditionalMode
         this.passwordMode = passwordMode
         this.undoCharCount = undoCharCount
@@ -195,10 +200,16 @@ class ToolbarView(context: Context) : View(context) {
                 scrollXOffset = scrollXOffset.coerceIn(0f, maxScroll)
             }
             else -> {
+                val modeShort = when (inputMode) {
+                    InputMode.MIXED -> "混"
+                    InputMode.WUBI -> "五"
+                    InputMode.PINYIN -> "拼"
+                }
                 val items = listOf(
                     ID_EMOJI to "表情",
-                    ID_CLIP to "剪贴板",
+                    ID_CLIP to "剪贴",
                     ID_EDIT to "编辑",
+                    ID_MODE to modeShort,
                     ID_TRAD to if (traditionalMode) "繁" else "简",
                     ID_SETTINGS to "设置",
                     ID_HIDE to "▾"
@@ -248,14 +259,15 @@ class ToolbarView(context: Context) : View(context) {
                         pillPaint.color = palette.keyPressedBg
                         tempRect.set(slot.rect.left + 4f * density, 5f * density, slot.rect.right - 4f * density, h - 5f * density)
                         canvas.drawRoundRect(tempRect, 8f * density, 8f * density, pillPaint)
-                    } else if (slot.id == ID_TRAD && traditionalMode) {
+                    } else if (slot.id == ID_TRAD && traditionalMode || slot.id == ID_MODE) {
                         pillPaint.color = palette.shieldBg
-                        tempRect.set(slot.rect.left + 8f * density, 7f * density, slot.rect.right - 8f * density, h - 7f * density)
+                        tempRect.set(slot.rect.left + 6f * density, 8f * density, slot.rect.right - 6f * density, h - 8f * density)
                         canvas.drawRoundRect(tempRect, 8f * density, 8f * density, pillPaint)
                     }
-                    val paint = if (slot.id == ID_TRAD && traditionalMode) boldPaint else textPaint
-                    paint.textSize = if (slot.id == ID_HIDE || slot.id == ID_UNDO_DISMISS) 18f * density else 13f * density
-                    paint.color = if (slot.id == ID_TRAD && traditionalMode) palette.shieldText else palette.keyText
+                    val highlight = (slot.id == ID_TRAD && traditionalMode) || slot.id == ID_MODE
+                    val paint = if (highlight) boldPaint else textPaint
+                    paint.textSize = if (slot.id == ID_HIDE || slot.id == ID_UNDO_DISMISS) 18f * density else 12.5f * density
+                    paint.color = if (highlight) palette.shieldText else palette.keyText
                     drawCenteredText(canvas, slot.label, slot.rect.centerX(), slot.rect.centerY(), paint)
                 }
             }
@@ -465,6 +477,7 @@ class ToolbarView(context: Context) : View(context) {
             ID_EMOJI -> l.onEmojiClicked()
             ID_CLIP -> l.onClipboardClicked()
             ID_EDIT -> l.onEditPanelClicked()
+            ID_MODE -> l.onCycleInputMode()
             ID_TRAD -> l.onToggleTraditional()
             ID_SETTINGS -> l.onSettingsClicked()
             ID_HIDE -> l.onHideKeyboard()
@@ -477,6 +490,7 @@ class ToolbarView(context: Context) : View(context) {
         const val ID_EMOJI = "emoji"
         const val ID_CLIP = "clip"
         const val ID_EDIT = "edit"
+        const val ID_MODE = "mode"
         const val ID_TRAD = "trad"
         const val ID_SETTINGS = "settings"
         const val ID_HIDE = "hide"

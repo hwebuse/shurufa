@@ -132,6 +132,23 @@ class ImePreferences(context: Context) {
         prefs.edit().remove(KEY_SWIPE_OVERRIDES).apply()
     }
 
+    fun getRecentEmojis(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_EMOJIS, null) ?: return emptyList()
+        return raw.split(EMOJI_SEP).filter { it.isNotEmpty() }
+    }
+
+    fun recordRecentEmoji(emoji: String) {
+        if (emoji.isEmpty()) return
+        val next = ArrayList<String>(24)
+        next.add(emoji)
+        for (item in getRecentEmojis()) {
+            if (item != emoji && next.size < 24) {
+                next.add(item)
+            }
+        }
+        prefs.edit().putString(KEY_RECENT_EMOJIS, next.joinToString(EMOJI_SEP)).apply()
+    }
+
     fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
         prefs.registerOnSharedPreferenceChangeListener(listener)
     }
@@ -159,5 +176,7 @@ class ImePreferences(context: Context) {
         private const val KEY_PUSH_COMMIT_5 = "push_commit_5_code"
         private const val KEY_SHOW_WUBI_HINT = "show_wubi_reverse_hint"
         private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"
+        private const val KEY_RECENT_EMOJIS = "recent_emojis"
+        private const val EMOJI_SEP = "\u001F"
     }
 }

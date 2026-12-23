@@ -50,7 +50,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
     var listener: Listener? = null
 
     private enum class KeyKind {
-        LETTER, SHIFT, BACKSPACE, NUMERIC, SYMBOL, LANG, SPACE, ENTER
+        LETTER, SHIFT, BACKSPACE, NUMERIC, SYMBOL, LANG, SPACE, COMMA_PERIOD, ENTER
     }
 
     private data class KeyModel(
@@ -157,11 +157,12 @@ class QwertyKeyboardView(context: Context) : View(context) {
         })
         rows.add(
             listOf(
-                KeyModel("123", KeyKind.NUMERIC, weight = 1.3f),
-                KeyModel("sym", KeyKind.SYMBOL, weight = 1.0f),
-                KeyModel("lang", KeyKind.LANG, weight = 1.1f),
-                KeyModel("space", KeyKind.SPACE, weight = 4.8f),
-                KeyModel("enter", KeyKind.ENTER, weight = 1.8f)
+                KeyModel("123", KeyKind.NUMERIC, weight = 1.25f),
+                KeyModel("lang", KeyKind.LANG, weight = 1.15f),
+                KeyModel("space", KeyKind.SPACE, weight = 4.0f),
+                KeyModel("comma_period", KeyKind.COMMA_PERIOD, weight = 0.95f),
+                KeyModel("sym", KeyKind.SYMBOL, weight = 1.05f),
+                KeyModel("enter", KeyKind.ENTER, weight = 1.6f)
             )
         )
     }
@@ -271,7 +272,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
                     }
                     KeyKind.BACKSPACE, KeyKind.NUMERIC, KeyKind.SYMBOL, KeyKind.LANG ->
                         if (pressed) palette.funcKeyPressedBg else palette.funcKeyBg
-                    KeyKind.LETTER, KeyKind.SPACE ->
+                    KeyKind.LETTER, KeyKind.SPACE, KeyKind.COMMA_PERIOD ->
                         if (pressed) palette.keyPressedBg else palette.keyBg
                 }
                 canvas.drawRoundRect(rect, radius, radius, keyPaint)
@@ -335,6 +336,21 @@ class QwertyKeyboardView(context: Context) : View(context) {
                             else -> "Space · 滑移光标"
                         }
                         drawCenteredText(canvas, label, rect.centerX(), rect.centerY(), mainTextPaint)
+                    }
+                    KeyKind.COMMA_PERIOD -> {
+                        val tapSym = if (effectiveChineseMode) "，" else ","
+                        val swipeSym = if (effectiveChineseMode) "。" else "."
+                        if (showHints) {
+                            hintTextPaint.textSize = hintSize + 1f * density
+                            hintTextPaint.color = palette.hintText
+                            val fmH = hintTextPaint.fontMetrics
+                            val hintY = rect.top + 3.5f * density - fmH.ascent
+                            canvas.drawText(swipeSym, rect.centerX(), hintY, hintTextPaint)
+                        }
+                        mainTextPaint.textSize = letterSize
+                        mainTextPaint.color = palette.keyText
+                        val offsetY = if (showHints) 5f * density else 0f
+                        drawCenteredText(canvas, tapSym, rect.centerX(), rect.centerY() + offsetY, mainTextPaint)
                     }
                     KeyKind.ENTER -> {
                         funcTextPaint.textSize = funcSize
@@ -400,10 +416,16 @@ class QwertyKeyboardView(context: Context) : View(context) {
 
     private fun handlePointerDown(state: PointerState) {
         val key = state.key
-        val isFunc = key.kind != KeyKind.LETTER && key.kind != KeyKind.SPACE
+        val isFunc = key.kind != KeyKind.LETTER && key.kind != KeyKind.SPACE && key.kind != KeyKind.COMMA_PERIOD
         listener?.onHaptic(isFunctionKey = isFunc)
 
         when (key.kind) {
+            KeyKind.COMMA_PERIOD -> {
+                val tapSym = if (effectiveChineseMode) "，" else ","
+                if (config.showKeyPopup) {
+                    listener?.onKeyPopupShow(key.drawRect.centerX(), key.drawRect.top, tapSym, false)
+                }
+            }
             KeyKind.LETTER -> {
                 val ch = key.char!!
                 if (config.showKeyPopup) {
@@ -487,6 +509,23 @@ class QwertyKeyboardView(context: Context) : View(context) {
                             val display = if (shiftState != ShiftState.OFF) ch.uppercaseChar().toString() else ch.toString()
                             listener?.onKeyPopupShow(key.drawRect.centerX(), key.drawRect.top, display, false)
                         }
+                    }
+                }
+            }
+            KeyKind.COMMA_PERIOD -> {
+                val thresholdPx = config.swipeUpThresholdDp * density
+                val tapSym = if (effectiveChineseMode) "，" else ","
+                val swipeSym = if (effectiveChineseMode) "。" else "."
+                if (!state.swipeUpActive && -dy >= thresholdPx && abs(dx) < (-dy) * 1.45f) {
+                    state.swipeUpActive = true
+                    listener?.onHapticTick()
+                    if (config.showKeyPopup) {
+                        listener?.onKeyPopupShow(key.drawRect.centerX(), key.drawRect.top, swipeSym, true)
+                    }
+                } else if (state.swipeUpActive && -dy < thresholdPx * 0.65f) {
+                    state.swipeUpActive = false
+                    if (config.showKeyPopup) {
+                        listener?.onKeyPopupShow(key.drawRect.centerX(), key.drawRect.top, tapSym, false)
                     }
                 }
             }
@@ -600,6 +639,14 @@ class QwertyKeyboardView(context: Context) : View(context) {
             KeyKind.NUMERIC -> listener?.onSwitchToNumeric()
             KeyKind.SYMBOL -> listener?.onSymbolPanelClicked()
             KeyKind.LANG -> listener?.onToggleChineseMode()
+            KeyKind.COMMA_PERIOD -> {
+                val out = if (state.swipeUpActive) {
+                    if (effectiveChineseMode) "。" else "."
+                } else {
+                    if (effectiveChineseMode) "，" else ","
+                }
+                listener?.onCommitText(out)
+            }
             KeyKind.SPACE -> {
                 if (!state.cursorDragging) {
                     listener?.onCommitText(" ")

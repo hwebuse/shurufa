@@ -36,8 +36,15 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
     val qwertyView = QwertyKeyboardView(context)
     val numericView = NumericKeyboardView(context)
     val candidatePanelView = CandidatePanelView(context)
+    val clipboardPanelView = ClipboardPanelView(context)
+    val editPanelView = EditPanelView(context)
+    val emojiSymbolPanelView = EmojiSymbolPanelView(context)
     val popupOverlay = KeyPopupOverlayView(context)
     val candidateMenuOverlay = CandidateMenuOverlayView(context)
+
+    enum class PanelMode {
+        QWERTY, NUMERIC, CANDIDATES, CLIPBOARD, EDIT, EMOJI_SYMBOL
+    }
 
     private val density = resources.displayMetrics.density
     private val keyboardPanel = LinearLayout(context).apply {
@@ -103,6 +110,21 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         candidatePanelView.visibility = View.GONE
         keyboardPanel.addView(
             candidatePanelView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        clipboardPanelView.visibility = View.GONE
+        keyboardPanel.addView(
+            clipboardPanelView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        editPanelView.visibility = View.GONE
+        keyboardPanel.addView(
+            editPanelView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        emojiSymbolPanelView.visibility = View.GONE
+        keyboardPanel.addView(
+            emojiSymbolPanelView,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
 
@@ -203,6 +225,9 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         qwertyView.applyPalette(palette)
         numericView.applyPalette(palette)
         candidatePanelView.applyPalette(palette)
+        clipboardPanelView.applyPalette(palette)
+        editPanelView.applyPalette(palette)
+        emojiSymbolPanelView.applyPalette(palette)
         popupOverlay.applyPalette(palette)
         candidateMenuOverlay.applyPalette(palette)
         flipSideBtn.setTextColor(palette.keyText)
@@ -218,27 +243,20 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         applyInsetsAndPadding()
     }
 
-    fun showLayout(mode: InputFieldClassifier.LayoutMode, candidatesExpanded: Boolean = false) {
+    fun showPanel(panel: PanelMode) {
         popupOverlay.hide()
-        if (candidatesExpanded) {
+        if (panel != PanelMode.QWERTY) {
             qwertyView.cancelActiveTouches()
-            qwertyView.visibility = View.GONE
-            numericView.visibility = View.GONE
-            candidatePanelView.visibility = View.VISIBLE
-            return
         }
-        candidatePanelView.visibility = View.GONE
-        when (mode) {
-            InputFieldClassifier.LayoutMode.QWERTY -> {
-                qwertyView.visibility = View.VISIBLE
-                numericView.visibility = View.GONE
-            }
-            InputFieldClassifier.LayoutMode.NUMERIC -> {
-                qwertyView.cancelActiveTouches()
-                qwertyView.visibility = View.GONE
-                numericView.visibility = View.VISIBLE
-            }
+        if (panel != PanelMode.NUMERIC) {
+            numericView.cancelActiveTouches()
         }
+        qwertyView.visibility = if (panel == PanelMode.QWERTY) View.VISIBLE else View.GONE
+        numericView.visibility = if (panel == PanelMode.NUMERIC) View.VISIBLE else View.GONE
+        candidatePanelView.visibility = if (panel == PanelMode.CANDIDATES) View.VISIBLE else View.GONE
+        clipboardPanelView.visibility = if (panel == PanelMode.CLIPBOARD) View.VISIBLE else View.GONE
+        editPanelView.visibility = if (panel == PanelMode.EDIT) View.VISIBLE else View.GONE
+        emojiSymbolPanelView.visibility = if (panel == PanelMode.EMOJI_SYMBOL) View.VISIBLE else View.GONE
     }
 
     fun showKeyPopup(sourceView: View, centerXInSource: Float, topYInSource: Float, label: String, accent: Boolean) {

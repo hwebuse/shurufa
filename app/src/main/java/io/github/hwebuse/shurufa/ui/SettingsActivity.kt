@@ -417,7 +417,7 @@ private fun SettingsScreen(
             // 4. 上滑符号映射自定义（参考百度输入法默认布局）
             SectionCard(title = "上滑符号映射（点击任意键帽自定义）") {
                 Text(
-                    "第三排默认参考百度手机输入法习惯（Z→？ C→： V→； N→， M→。），英文模式自动转半角。长按 C/V 可直接输入中文引号 “ ”。",
+                    "已对齐百度手机输入法 26 键布局（第二排 ! @ # $ % & * ( )，第三排 ' 、 - _ ： ； ？；逗号/句号位于底部右手合一键）。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -483,7 +483,7 @@ private fun SettingsScreen(
                 Text("版本：v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "当前阶段 2 构建未声明 INTERNET 权限，打字/词库/简繁转换 100% 离线，零第三方统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
+                    "当前阶段 3 构建未声明 INTERNET 权限，剪贴板/编辑/Emoji/词库/简繁均 100% 离线，零第三方统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )

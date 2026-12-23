@@ -1,9 +1,13 @@
 package io.github.hwebuse.shurufa.ime
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -14,7 +18,10 @@ import io.github.hwebuse.shurufa.config.ImeConfig
 import io.github.hwebuse.shurufa.config.ImePreferences
 import io.github.hwebuse.shurufa.config.KeyboardPalette
 import io.github.hwebuse.shurufa.config.OneHandMode
+import io.github.hwebuse.shurufa.data.ClipboardDbHelper
+import io.github.hwebuse.shurufa.data.ClipboardFilter
 import io.github.hwebuse.shurufa.engine.Candidate
+import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.engine.ShurufaEngine
 import io.github.hwebuse.shurufa.ui.SettingsActivity
 import kotlinx.coroutines.CoroutineScope
@@ -27,7 +34,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Shurufa 核心输入法服务（阶段 2：86五笔 + 全拼混输 + 动态调频 + OpenCC 简繁 + MIUI 14 适配 + 密码框隐私熔断）。
+ * Shurufa 核心输入法服务（阶段 3：五拼混输 + OpenCC + 离线防刷屏剪贴板 + 编辑面板 + 本地 Emoji/符号 + MIUI 14 适配 + 密码框隐私熔断）。
  */
 class ShurufaInputMethodService :
     InputMethodService(),
@@ -36,6 +43,9 @@ class ShurufaInputMethodService :
     private lateinit var prefs: ImePreferences
     private lateinit var hapticHelper: HapticHelper
     private lateinit var engine: ShurufaEngine
+    private lateinit var clipboardDb: ClipboardDbHelper
+    private var clipboardManager: ClipboardManager? = null
+    private var clipboardListenerRegistered = false
     private var rootView: KeyboardRootView? = null
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -44,14 +54,13 @@ class ShurufaInputMethodService :
 
     private var config: ImeConfig = ImeConfig()
     private var fieldProfile: InputFieldClassifier.FieldProfile = InputFieldClassifier.classify(null)
-    private var currentLayout: InputFieldClassifier.LayoutMode = InputFieldClassifier.LayoutMode.QWERTY
+    private var currentPanel: KeyboardRootView.PanelMode = KeyboardRootView.PanelMode.QWERTY
     private var shiftState: QwertyKeyboardView.ShiftState = QwertyKeyboardView.ShiftState.OFF
 
     // 组词状态（仅内存瞬态；密码框熔断期间严禁使用）
     private val composingBuffer = StringBuilder()
     private var displayComposing: String = ""
     private var currentCandidates: List<Candidate> = emptyList()
-    private var candidatesExpanded: Boolean = false
 
     // 自造词连选缓冲（连续拼选 2~6 个汉字后写入 user_freq，密码框严禁写入）
     private val autoPhraseBuffer = StringBuilder()
@@ -63,20 +72,27 @@ class ShurufaInputMethodService :
     private val mainHandler = Handler(Looper.getMainLooper())
     private val clearUndoRunnable = Runnable { clearUndoBuffer(refreshToolbar = true) }
 
+    // 仅在前台活跃焦点注册系统剪贴板监听（严禁轮询！）
+    private val primaryClipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        captureClipboardIfAllowed(userInitiated = false)
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = ImePreferences(this)
         hapticHelper = HapticHelper(this)
         engine = ShurufaEngine(this)
+        clipboardDb = ClipboardDbHelper(this)
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         config = prefs.load()
         prefs.registerListener(this)
-        // 异步预热词库与 OpenCC 词典，避免阻塞键盘首次弹出
         serviceScope.launch {
             engine.warmUp()
         }
     }
 
     override fun onDestroy() {
+        unregisterClipboardListener()
         mainHandler.removeCallbacks(clearUndoRunnable)
         clearUndoBuffer(refreshToolbar = false)
         clearComposing(refreshUi = false)
@@ -85,6 +101,7 @@ class ShurufaInputMethodService :
         serviceScope.cancel()
         engineExecutor.shutdownNow()
         engine.close()
+        clipboardDb.close()
         super.onDestroy()
     }
 
@@ -122,11 +139,17 @@ class ShurufaInputMethodService :
         super.onStartInputView(info, restarting)
         config = prefs.load()
         applyEditorInfo(info)
+        if (!fieldProfile.isPassword) {
+            registerClipboardListener()
+        } else {
+            unregisterClipboardListener()
+        }
         syncViews()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        unregisterClipboardListener()
         rootView?.qwertyView?.cancelActiveTouches()
         rootView?.numericView?.cancelActiveTouches()
         rootView?.popupOverlay?.hide()
@@ -150,9 +173,76 @@ class ShurufaInputMethodService :
         syncViews()
     }
 
+    private fun registerClipboardListener() {
+        if (clipboardListenerRegistered) return
+        runCatching {
+            clipboardManager?.addPrimaryClipChangedListener(primaryClipListener)
+            clipboardListenerRegistered = true
+        }
+    }
+
+    private fun unregisterClipboardListener() {
+        if (!clipboardListenerRegistered) return
+        runCatching {
+            clipboardManager?.removePrimaryClipChangedListener(primaryClipListener)
+        }
+        clipboardListenerRegistered = false
+    }
+
+    private fun captureClipboardIfAllowed(userInitiated: Boolean) {
+        if (fieldProfile.isPassword) {
+            if (userInitiated) showHintToast("密码框已熔断，禁止读取剪贴板")
+            return
+        }
+        val cm = clipboardManager ?: return
+        runCatching {
+            val desc = cm.primaryClipDescription
+            if (desc == null) {
+                if (userInitiated) showHintToast("系统剪贴板为空或已被权限拦截")
+                return
+            }
+            val apiSensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                desc.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)
+            } else null
+            val rawExtraSensitive = desc.extras?.getBoolean(ClipboardFilter.EXTRA_IS_SENSITIVE_KEY, false)
+            if (ClipboardFilter.isSensitiveFlag(apiSensitive, rawExtraSensitive)) {
+                if (userInitiated) showHintToast("已自动跳过敏感剪贴板条目")
+                return
+            }
+            val clip = cm.primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+            if (!ClipboardFilter.shouldRecord(text, fieldProfile.isPassword, false)) {
+                if (userInitiated) showHintToast("剪贴板中无可用文本")
+                return
+            }
+            serviceScope.launch {
+                clipboardDb.insertOrBump(text!!)
+                if (userInitiated || currentPanel == KeyboardRootView.PanelMode.CLIPBOARD) {
+                    reloadClipboardPanel()
+                }
+            }
+        }.onFailure {
+            if (userInitiated) {
+                showHintToast("当前系统策略阻止了剪贴板读取")
+            }
+        }
+    }
+
+    private fun reloadClipboardPanel() {
+        serviceScope.launch {
+            val items = if (fieldProfile.isPassword) emptyList() else clipboardDb.listAll()
+            withContext(Dispatchers.Main) {
+                rootView?.clipboardPanelView?.updateItems(items, fieldProfile.isPassword)
+            }
+        }
+    }
+
     private fun applyEditorInfo(info: EditorInfo?) {
         fieldProfile = InputFieldClassifier.classify(info)
-        currentLayout = fieldProfile.initialLayout
+        currentPanel = when (fieldProfile.initialLayout) {
+            InputFieldClassifier.LayoutMode.NUMERIC -> KeyboardRootView.PanelMode.NUMERIC
+            InputFieldClassifier.LayoutMode.QWERTY -> KeyboardRootView.PanelMode.QWERTY
+        }
         shiftState = QwertyKeyboardView.ShiftState.OFF
         clearComposing(refreshUi = false)
         clearUndoBuffer(refreshToolbar = false)
@@ -169,21 +259,29 @@ class ShurufaInputMethodService :
         if (fieldProfile.isPassword || undoBuffer.isEmpty()) 0
         else undoBuffer.codePointCount(0, undoBuffer.length)
 
+    private fun basePanelMode(): KeyboardRootView.PanelMode =
+        when (fieldProfile.initialLayout) {
+            InputFieldClassifier.LayoutMode.NUMERIC -> KeyboardRootView.PanelMode.NUMERIC
+            InputFieldClassifier.LayoutMode.QWERTY -> KeyboardRootView.PanelMode.QWERTY
+        }
+
     private fun syncViews() {
         val root = rootView ?: return
         val landscape = isLandscapeNow()
         root.applyPalette(KeyboardPalette.fromContext(this))
         root.applyLayoutConfig(config, landscape)
-        root.showLayout(currentLayout, candidatesExpanded && composingBuffer.isNotEmpty() && !fieldProfile.isPassword)
+        root.showPanel(currentPanel)
+        val activeComposing = !fieldProfile.isPassword && composingBuffer.isNotEmpty()
         root.toolbarView.updateState(
+            inputMode = config.inputMode,
             traditionalMode = config.traditionalMode,
             passwordMode = fieldProfile.isPassword,
             undoCharCount = currentUndoVisibleCharCount(),
-            rawComposing = if (fieldProfile.isPassword) "" else composingBuffer.toString(),
-            displayComposing = if (fieldProfile.isPassword) "" else displayComposing,
-            candidates = if (fieldProfile.isPassword) emptyList() else currentCandidates,
+            rawComposing = if (activeComposing) composingBuffer.toString() else "",
+            displayComposing = if (activeComposing) displayComposing else "",
+            candidates = if (activeComposing) currentCandidates else emptyList(),
             showWubiHint = config.showWubiReverseHint,
-            expanded = candidatesExpanded
+            expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES
         )
         root.qwertyView.updateState(
             config = config,
@@ -199,14 +297,21 @@ class ShurufaInputMethodService :
             isLandscape = landscape
         )
         root.candidatePanelView.updateConfig(config, landscape)
-        root.candidatePanelView.setCandidates(if (fieldProfile.isPassword) emptyList() else currentCandidates)
+        root.candidatePanelView.setCandidates(if (activeComposing) currentCandidates else emptyList())
+        root.clipboardPanelView.updateConfig(config, landscape)
+        root.editPanelView.updateState(config, fieldProfile.actionLabel, landscape)
+        root.emojiSymbolPanelView.updateConfig(config, landscape)
     }
 
     private fun refreshToolbarAndPanel() {
         val root = rootView ?: return
         val activeComposing = !fieldProfile.isPassword && composingBuffer.isNotEmpty()
-        root.showLayout(currentLayout, candidatesExpanded && activeComposing)
+        if (!activeComposing && currentPanel == KeyboardRootView.PanelMode.CANDIDATES) {
+            currentPanel = KeyboardRootView.PanelMode.QWERTY
+        }
+        root.showPanel(currentPanel)
         root.toolbarView.updateState(
+            inputMode = config.inputMode,
             traditionalMode = config.traditionalMode,
             passwordMode = fieldProfile.isPassword,
             undoCharCount = currentUndoVisibleCharCount(),
@@ -214,7 +319,7 @@ class ShurufaInputMethodService :
             displayComposing = if (activeComposing) displayComposing else "",
             candidates = if (activeComposing) currentCandidates else emptyList(),
             showWubiHint = config.showWubiReverseHint,
-            expanded = candidatesExpanded
+            expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES
         )
         root.candidatePanelView.setCandidates(if (activeComposing) currentCandidates else emptyList())
     }
@@ -233,15 +338,41 @@ class ShurufaInputMethodService :
 
         root.toolbarView.listener = object : ToolbarView.Listener {
             override fun onEmojiClicked() {
-                showHintToast("表情与搜图面板将在阶段 3~4 上线")
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
+                currentPanel = KeyboardRootView.PanelMode.EMOJI_SYMBOL
+                root.emojiSymbolPanelView.openTab(
+                    EmojiSymbolPanelView.PanelTab.EMOJI,
+                    if (fieldProfile.isPassword) emptyList() else prefs.getRecentEmojis()
+                )
+                refreshToolbarAndPanel()
             }
 
             override fun onClipboardClicked() {
-                showHintToast("本地防刷屏剪贴板将在阶段 3 上线")
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
+                currentPanel = KeyboardRootView.PanelMode.CLIPBOARD
+                refreshToolbarAndPanel()
+                reloadClipboardPanel()
             }
 
             override fun onEditPanelClicked() {
-                showHintToast("快捷编辑面板将在阶段 3 上线")
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
+                currentPanel = KeyboardRootView.PanelMode.EDIT
+                refreshToolbarAndPanel()
+            }
+
+            override fun onCycleInputMode() {
+                if (fieldProfile.isPassword) return
+                val next = when (config.inputMode) {
+                    InputMode.MIXED -> InputMode.WUBI
+                    InputMode.WUBI -> InputMode.PINYIN
+                    InputMode.PINYIN -> InputMode.MIXED
+                }
+                prefs.setInputMode(next)
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
+                showHintToast("已切换为：${next.label}")
             }
 
             override fun onToggleTraditional() {
@@ -290,7 +421,11 @@ class ShurufaInputMethodService :
             }
 
             override fun onToggleExpandCandidates() {
-                candidatesExpanded = !candidatesExpanded
+                currentPanel = if (currentPanel == KeyboardRootView.PanelMode.CANDIDATES) {
+                    KeyboardRootView.PanelMode.QWERTY
+                } else {
+                    KeyboardRootView.PanelMode.CANDIDATES
+                }
                 refreshToolbarAndPanel()
             }
         }
@@ -306,8 +441,79 @@ class ShurufaInputMethodService :
             }
 
             override fun onClosePanel() {
-                candidatesExpanded = false
+                currentPanel = KeyboardRootView.PanelMode.QWERTY
                 refreshToolbarAndPanel()
+            }
+        }
+
+        root.clipboardPanelView.listener = object : ClipboardPanelView.Listener {
+            override fun onClipSelected(text: String) {
+                if (fieldProfile.isPassword) return
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = false)
+                currentInputConnection?.commitText(text, 1)
+            }
+
+            override fun onClipPinToggled(id: Long) {
+                serviceScope.launch {
+                    clipboardDb.togglePin(id)
+                    reloadClipboardPanel()
+                }
+            }
+
+            override fun onClipDeleted(id: Long) {
+                serviceScope.launch {
+                    clipboardDb.deleteById(id)
+                    reloadClipboardPanel()
+                }
+            }
+
+            override fun onClearUnpinned() {
+                serviceScope.launch {
+                    clipboardDb.clearUnpinned()
+                    reloadClipboardPanel()
+                }
+            }
+
+            override fun onReadCurrentClipboard() {
+                captureClipboardIfAllowed(userInitiated = true)
+            }
+
+            override fun onReturnToKeyboard() {
+                currentPanel = basePanelMode()
+                refreshToolbarAndPanel()
+            }
+        }
+
+        root.editPanelView.listener = object : EditPanelView.Listener {
+            override fun onEditAction(action: EditPanelView.Action) = handleEditAction(action)
+            override fun onHaptic(isFunctionKey: Boolean) {
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey)
+            }
+            override fun onHapticTick() {
+                hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
+            }
+        }
+
+        root.emojiSymbolPanelView.listener = object : EmojiSymbolPanelView.Listener {
+            override fun onItemSelected(text: String, isEmoji: Boolean) {
+                clearUndoBuffer(refreshToolbar = true)
+                resetAutoPhraseBuffer()
+                currentInputConnection?.commitText(text, 1)
+                if (isEmoji && !fieldProfile.isPassword) {
+                    prefs.recordRecentEmoji(text)
+                    root.emojiSymbolPanelView.refreshRecentEmojis(prefs.getRecentEmojis())
+                }
+            }
+
+            override fun onBackspaceTap() = deleteOneGrapheme(recordUndo = false)
+
+            override fun onReturnToKeyboard() {
+                currentPanel = KeyboardRootView.PanelMode.QWERTY
+                refreshToolbarAndPanel()
+            }
+
+            override fun onHaptic(isFunctionKey: Boolean) {
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey)
             }
         }
 
@@ -337,29 +543,18 @@ class ShurufaInputMethodService :
             override fun onCommitText(text: String, isFunctionFeedback: Boolean) {
                 clearUndoBuffer(refreshToolbar = true)
                 if (effectiveChineseMode()) {
-                    // 1. 单个小写英文字母 -> 进入五拼混输组词
                     if (text.length == 1 && text[0] in 'a'..'z' && shiftState == QwertyKeyboardView.ShiftState.OFF) {
                         handleChineseLetterInput(text[0])
                         return
                     }
-                    // 2. 空格 -> 有候选则上屏首选，否则直出空格
                     if (text == " " && composingBuffer.isNotEmpty()) {
                         val first = currentCandidates.firstOrNull()
-                        if (first != null) {
-                            commitCandidate(first)
-                        } else {
-                            commitRawComposing()
-                        }
+                        if (first != null) commitCandidate(first) else commitRawComposing()
                         return
                     }
-                    // 3. 组词期间输入标点/数字 -> 先上屏首选候选，再补标点
                     if (composingBuffer.isNotEmpty()) {
                         val first = currentCandidates.firstOrNull()
-                        if (first != null) {
-                            commitCandidate(first)
-                        } else {
-                            commitRawComposing()
-                        }
+                        if (first != null) commitCandidate(first) else commitRawComposing()
                     }
                 }
                 resetAutoPhraseBuffer()
@@ -381,11 +576,7 @@ class ShurufaInputMethodService :
             override fun onBackspaceTap() {
                 if (composingBuffer.isNotEmpty()) {
                     composingBuffer.deleteCharAt(composingBuffer.length - 1)
-                    if (composingBuffer.isEmpty()) {
-                        clearComposing(refreshUi = true)
-                    } else {
-                        triggerEngineQuery()
-                    }
+                    if (composingBuffer.isEmpty()) clearComposing(refreshUi = true) else triggerEngineQuery()
                 } else {
                     resetAutoPhraseBuffer()
                     deleteOneGrapheme(recordUndo = false)
@@ -403,9 +594,7 @@ class ShurufaInputMethodService :
             }
 
             override fun onBackspaceSwipeStart() {
-                if (composingBuffer.isNotEmpty()) {
-                    clearComposing(refreshUi = true)
-                }
+                if (composingBuffer.isNotEmpty()) clearComposing(refreshUi = true)
                 resetAutoPhraseBuffer()
                 beginBackspaceSwipeUndo()
             }
@@ -420,12 +609,18 @@ class ShurufaInputMethodService :
 
             override fun onSwitchToNumeric() {
                 if (composingBuffer.isNotEmpty()) commitRawComposing()
-                currentLayout = InputFieldClassifier.LayoutMode.NUMERIC
-                root.showLayout(currentLayout, false)
+                currentPanel = KeyboardRootView.PanelMode.NUMERIC
+                refreshToolbarAndPanel()
             }
 
             override fun onSymbolPanelClicked() {
-                showHintToast("完整符号面板将在阶段 3 上线；当前可上滑字母键直出符号")
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
+                currentPanel = KeyboardRootView.PanelMode.EMOJI_SYMBOL
+                root.emojiSymbolPanelView.openTab(
+                    EmojiSymbolPanelView.PanelTab.SYMBOL,
+                    if (fieldProfile.isPassword) emptyList() else prefs.getRecentEmojis()
+                )
+                refreshToolbarAndPanel()
             }
 
             override fun onToggleChineseMode() {
@@ -433,9 +628,7 @@ class ShurufaInputMethodService :
                     showHintToast("密码框已启用隐私熔断，保持纯英文无联想模式")
                     return
                 }
-                if (composingBuffer.isNotEmpty()) {
-                    commitRawComposing()
-                }
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
                 resetAutoPhraseBuffer()
                 prefs.setChineseMode(!config.chineseMode)
             }
@@ -473,8 +666,8 @@ class ShurufaInputMethodService :
             override fun onBackspaceSwipeEnd() = finishBackspaceSwipeUndo()
 
             override fun onReturnToQwerty() {
-                currentLayout = InputFieldClassifier.LayoutMode.QWERTY
-                root.showLayout(currentLayout, false)
+                currentPanel = KeyboardRootView.PanelMode.QWERTY
+                refreshToolbarAndPanel()
             }
 
             override fun onEnterPressed() = handleEnterAction()
@@ -489,9 +682,35 @@ class ShurufaInputMethodService :
         }
     }
 
+    private fun handleEditAction(action: EditPanelView.Action) {
+        val ic = currentInputConnection ?: return
+        resetAutoPhraseBuffer()
+        when (action) {
+            EditPanelView.Action.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
+            EditPanelView.Action.COPY -> ic.performContextMenuAction(android.R.id.copy)
+            EditPanelView.Action.CUT -> ic.performContextMenuAction(android.R.id.cut)
+            EditPanelView.Action.PASTE -> ic.performContextMenuAction(android.R.id.paste)
+            EditPanelView.Action.CLEAR_ALL -> {
+                ic.performContextMenuAction(android.R.id.selectAll)
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            }
+            EditPanelView.Action.HOME -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_HOME)
+            EditPanelView.Action.END -> sendDownUpKeyEvents(KeyEvent.KEYCODE_MOVE_END)
+            EditPanelView.Action.UP -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP)
+            EditPanelView.Action.DOWN -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN)
+            EditPanelView.Action.LEFT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+            EditPanelView.Action.RIGHT -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_RIGHT)
+            EditPanelView.Action.BACKSPACE -> deleteOneGrapheme(recordUndo = false)
+            EditPanelView.Action.RETURN_KEYBOARD -> {
+                currentPanel = basePanelMode()
+                refreshToolbarAndPanel()
+            }
+            EditPanelView.Action.ENTER -> handleEnterAction()
+        }
+    }
+
     private fun handleChineseLetterInput(ch: Char) {
         val options = config.toQueryOptions()
-        // 五码顶字上屏：满 4 码后按第 5 键，若非拼音延续则自动上屏首选并以第 5 键起新码
         if (composingBuffer.length == 4 && currentCandidates.isNotEmpty()) {
             val snapshotCode = composingBuffer.toString()
             val firstCandidate = currentCandidates[0]
@@ -513,9 +732,7 @@ class ShurufaInputMethodService :
             return
         }
 
-        if (composingBuffer.length >= 24) {
-            return
-        }
+        if (composingBuffer.length >= 24) return
         composingBuffer.append(ch)
         displayComposing = composingBuffer.toString()
         triggerEngineQuery()
@@ -537,7 +754,6 @@ class ShurufaInputMethodService :
                 if (gen != queryGeneration.get()) return@post
                 if (fieldProfile.isPassword || composingBuffer.toString() != result.rawCode) return@post
 
-                // 防冲突四码自动上屏
                 val auto = result.autoCommitCandidate
                 if (auto != null) {
                     commitCandidate(auto)
@@ -556,7 +772,6 @@ class ShurufaInputMethodService :
         ic.commitText(candidate.displayWord, 1)
         hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
 
-        // 严格防线：密码框熔断期间不记录词频与自造词
         if (!fieldProfile.isPassword) {
             serviceScope.launch {
                 engine.recordSelection(candidate)
@@ -609,7 +824,9 @@ class ShurufaInputMethodService :
         composingBuffer.setLength(0)
         displayComposing = ""
         currentCandidates = emptyList()
-        candidatesExpanded = false
+        if (currentPanel == KeyboardRootView.PanelMode.CANDIDATES) {
+            currentPanel = KeyboardRootView.PanelMode.QWERTY
+        }
         rootView?.candidateMenuOverlay?.hide()
         if (refreshUi) {
             refreshToolbarAndPanel()
