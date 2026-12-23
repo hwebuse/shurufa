@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 阶段 1 严守隐私最小化原则：不声明 INTERNET 权限，100% 离线可验证 -->
+    <!-- 阶段 4：仅在用户主动触发搜图/同步/检查更新时联网；受 OkHttp 域名白名单与本地审计日志强制管控 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
@@ -38,5 +39,16 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- FileProvider 用于表情包 commitContent / 剪贴板 / 分享（阶段 5 亦复用 updates/ 目录） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

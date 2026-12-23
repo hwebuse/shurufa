@@ -39,11 +39,13 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
     val clipboardPanelView = ClipboardPanelView(context)
     val editPanelView = EditPanelView(context)
     val emojiSymbolPanelView = EmojiSymbolPanelView(context)
+    val mediaSearchPanelView = MediaSearchPanelView(context)
     val popupOverlay = KeyPopupOverlayView(context)
     val candidateMenuOverlay = CandidateMenuOverlayView(context)
+    val stickerActionOverlay = StickerActionOverlayView(context)
 
     enum class PanelMode {
-        QWERTY, NUMERIC, CANDIDATES, CLIPBOARD, EDIT, EMOJI_SYMBOL
+        QWERTY, NUMERIC, CANDIDATES, CLIPBOARD, EDIT, EMOJI_SYMBOL, MEDIA_SEARCH
     }
 
     private val density = resources.displayMetrics.density
@@ -127,6 +129,11 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
             emojiSymbolPanelView,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
+        mediaSearchPanelView.visibility = View.GONE
+        keyboardPanel.addView(
+            mediaSearchPanelView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
 
         val sideBtnLp = LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT,
@@ -175,6 +182,10 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
             candidateMenuOverlay,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         )
+        addView(
+            stickerActionOverlay,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+        )
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
@@ -213,6 +224,7 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
 
         popupOverlay.measure(innerWSpec, overlayHSpec)
         candidateMenuOverlay.measure(innerWSpec, overlayHSpec)
+        stickerActionOverlay.measure(innerWSpec, overlayHSpec)
 
         val totalHeight = measuredMainH + paddingTop + paddingBottom
         setMeasuredDimension(totalWidth, totalHeight)
@@ -228,8 +240,10 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         clipboardPanelView.applyPalette(palette)
         editPanelView.applyPalette(palette)
         emojiSymbolPanelView.applyPalette(palette)
+        mediaSearchPanelView.applyPalette(palette)
         popupOverlay.applyPalette(palette)
         candidateMenuOverlay.applyPalette(palette)
+        stickerActionOverlay.applyPalette(palette)
         flipSideBtn.setTextColor(palette.keyText)
         exitOneHandBtn.setTextColor(palette.keyText)
         sideRail.setBackgroundColor(palette.toolbarBg)
@@ -257,6 +271,7 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         clipboardPanelView.visibility = if (panel == PanelMode.CLIPBOARD) View.VISIBLE else View.GONE
         editPanelView.visibility = if (panel == PanelMode.EDIT) View.VISIBLE else View.GONE
         emojiSymbolPanelView.visibility = if (panel == PanelMode.EMOJI_SYMBOL) View.VISIBLE else View.GONE
+        mediaSearchPanelView.visibility = if (panel == PanelMode.MEDIA_SEARCH) View.VISIBLE else View.GONE
     }
 
     fun showKeyPopup(sourceView: View, centerXInSource: Float, topYInSource: Float, label: String, accent: Boolean) {

@@ -107,6 +107,11 @@ class QwertyKeyboardView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 1.85f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
 
     init {
         buildKeyModels()
@@ -297,19 +302,26 @@ class QwertyKeyboardView(context: Context) : View(context) {
                         drawCenteredText(canvas, display, rect.centerX(), rect.centerY() + offsetY, mainTextPaint)
                     }
                     KeyKind.SHIFT -> {
-                        val label = when (shiftState) {
-                            ShiftState.OFF -> "⇧"
-                            ShiftState.ONCE -> "⇧"
-                            ShiftState.CAPS -> "⇪"
-                        }
-                        funcTextPaint.textSize = if (isLandscape) 16f * density else 19f * density
-                        funcTextPaint.color = if (shiftState != ShiftState.OFF) palette.accentText else palette.keyText
-                        drawCenteredText(canvas, label, rect.centerX(), rect.centerY(), funcTextPaint)
+                        iconPaint.color = if (shiftState != ShiftState.OFF) palette.accentText else palette.keyText
+                        CanvasIcons.drawShift(
+                            canvas,
+                            rect.centerX(),
+                            rect.centerY(),
+                            if (isLandscape) 16f * density else 20f * density,
+                            iconPaint,
+                            filled = shiftState != ShiftState.OFF,
+                            capsBar = shiftState == ShiftState.CAPS
+                        )
                     }
                     KeyKind.BACKSPACE -> {
-                        funcTextPaint.textSize = if (isLandscape) 16f * density else 18f * density
-                        funcTextPaint.color = palette.keyText
-                        drawCenteredText(canvas, "⌫", rect.centerX(), rect.centerY(), funcTextPaint)
+                        iconPaint.color = palette.keyText
+                        CanvasIcons.drawBackspace(
+                            canvas,
+                            rect.centerX(),
+                            rect.centerY(),
+                            if (isLandscape) 18f * density else 22f * density,
+                            iconPaint
+                        )
                     }
                     KeyKind.NUMERIC -> {
                         funcTextPaint.textSize = funcSize

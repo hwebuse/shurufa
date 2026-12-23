@@ -74,6 +74,11 @@ class NumericKeyboardView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 1.85f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
 
     init {
         buildCells()
@@ -193,18 +198,29 @@ class NumericKeyboardView(context: Context) : View(context) {
             }
             canvas.drawRoundRect(rect, radius, radius, keyPaint)
 
-            val label = if (cell.kind == CellKind.ENTER) enterLabel else cell.label
-            val paint = if (cell.kind == CellKind.ENTER || cell.kind == CellKind.RETURN || cell.kind == CellKind.BACKSPACE) boldPaint else textPaint
-            paint.textSize = when (cell.kind) {
-                CellKind.DIGIT -> if (isLandscape) 19f * density else 24f * density
-                CellKind.BACKSPACE -> if (isLandscape) 16f * density else 19f * density
-                CellKind.TEXT -> if (isLandscape) 16f * density else 18f * density
-                CellKind.ENTER, CellKind.RETURN, CellKind.SPACE -> if (isLandscape) 12.5f * density else 14f * density
+            if (cell.kind == CellKind.BACKSPACE) {
+                iconPaint.color = palette.keyText
+                CanvasIcons.drawBackspace(
+                    canvas,
+                    rect.centerX(),
+                    rect.centerY(),
+                    if (isLandscape) 18f * density else 21f * density,
+                    iconPaint
+                )
+            } else {
+                val label = if (cell.kind == CellKind.ENTER) enterLabel else cell.label
+                val paint = if (cell.kind == CellKind.ENTER || cell.kind == CellKind.RETURN) boldPaint else textPaint
+                paint.textSize = when (cell.kind) {
+                    CellKind.DIGIT -> if (isLandscape) 19f * density else 24f * density
+                    CellKind.TEXT -> if (isLandscape) 16f * density else 18f * density
+                    CellKind.ENTER, CellKind.RETURN, CellKind.SPACE -> if (isLandscape) 12.5f * density else 14f * density
+                    CellKind.BACKSPACE -> 18f * density
+                }
+                paint.color = if (cell.kind == CellKind.ENTER) palette.accentText else palette.keyText
+                val fm = paint.fontMetrics
+                val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
+                canvas.drawText(label, rect.centerX(), baseline, paint)
             }
-            paint.color = if (cell.kind == CellKind.ENTER) palette.accentText else palette.keyText
-            val fm = paint.fontMetrics
-            val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
-            canvas.drawText(label, rect.centerX(), baseline, paint)
         }
     }
 

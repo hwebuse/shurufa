@@ -20,14 +20,25 @@ import io.github.hwebuse.shurufa.config.KeyboardPalette
 import io.github.hwebuse.shurufa.config.OneHandMode
 import io.github.hwebuse.shurufa.data.ClipboardDbHelper
 import io.github.hwebuse.shurufa.data.ClipboardFilter
+import io.github.hwebuse.shurufa.data.FavoriteStickersDbHelper
 import io.github.hwebuse.shurufa.engine.Candidate
 import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.engine.ShurufaEngine
+import io.github.hwebuse.shurufa.media.ApihzMediaProvider
+import io.github.hwebuse.shurufa.media.ChineseBqbProvider
+import io.github.hwebuse.shurufa.media.CustomMediaProvider
+import io.github.hwebuse.shurufa.media.MediaCommitter
+import io.github.hwebuse.shurufa.media.MediaItem
+import io.github.hwebuse.shurufa.media.MediaResult
+import io.github.hwebuse.shurufa.network.ShurufaHttpClient
+import io.github.hwebuse.shurufa.security.SecurePrefsStore
 import io.github.hwebuse.shurufa.ui.SettingsActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
@@ -41,12 +52,18 @@ class ShurufaInputMethodService :
     SharedPreferences.OnSharedPreferenceChangeListener {
 
     private lateinit var prefs: ImePreferences
+    private lateinit var secureStore: SecurePrefsStore
     private lateinit var hapticHelper: HapticHelper
     private lateinit var engine: ShurufaEngine
     private lateinit var clipboardDb: ClipboardDbHelper
+    private lateinit var favoriteStickersDb: FavoriteStickersDbHelper
+    private lateinit var chineseBqbProvider: ChineseBqbProvider
+    private lateinit var apihzProvider: ApihzMediaProvider
+    private lateinit var customMediaProvider: CustomMediaProvider
     private var clipboardManager: ClipboardManager? = null
     private var clipboardListenerRegistered = false
     private var rootView: KeyboardRootView? = null
+    private var activeMediaSearchJob: Job? = null
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engineExecutor = Executors.newSingleThreadExecutor()
@@ -56,6 +73,13 @@ class ShurufaInputMethodService :
     private var fieldProfile: InputFieldClassifier.FieldProfile = InputFieldClassifier.classify(null)
     private var currentPanel: KeyboardRootView.PanelMode = KeyboardRootView.PanelMode.QWERTY
     private var shiftState: QwertyKeyboardView.ShiftState = QwertyKeyboardView.ShiftState.OFF
+
+    // 搜图面板状态（仅用户主动打开并输入时才触发网络请求）
+    private var searchInputActive: Boolean = false
+    private val searchQueryBuffer = StringBuilder()
+    private var activeMediaSourceId: String = MediaSearchPanelView.SOURCE_FAV
+    private var currentMediaItems: List<MediaItem> = emptyList()
+    private var mediaStatusMessage: String = "点击上方搜索框，或选快捷热词发起搜索（仅手动触发联网）"
 
     // 组词状态（仅内存瞬态；密码框熔断期间严禁使用）
     private val composingBuffer = StringBuilder()
@@ -80,9 +104,14 @@ class ShurufaInputMethodService :
     override fun onCreate() {
         super.onCreate()
         prefs = ImePreferences(this)
+        secureStore = SecurePrefsStore(this)
         hapticHelper = HapticHelper(this)
         engine = ShurufaEngine(this)
         clipboardDb = ClipboardDbHelper(this)
+        favoriteStickersDb = FavoriteStickersDbHelper(this)
+        chineseBqbProvider = ChineseBqbProvider(this, prefs)
+        apihzProvider = ApihzMediaProvider(this, prefs, secureStore)
+        customMediaProvider = CustomMediaProvider(this, prefs)
         clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         config = prefs.load()
         prefs.registerListener(this)
@@ -92,6 +121,7 @@ class ShurufaInputMethodService :
     }
 
     override fun onDestroy() {
+        cancelMediaNetworkWork()
         unregisterClipboardListener()
         mainHandler.removeCallbacks(clearUndoRunnable)
         clearUndoBuffer(refreshToolbar = false)
@@ -102,6 +132,7 @@ class ShurufaInputMethodService :
         engineExecutor.shutdownNow()
         engine.close()
         clipboardDb.close()
+        favoriteStickersDb.close()
         super.onDestroy()
     }
 
@@ -149,11 +180,14 @@ class ShurufaInputMethodService :
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
+        cancelMediaNetworkWork()
         unregisterClipboardListener()
         rootView?.qwertyView?.cancelActiveTouches()
         rootView?.numericView?.cancelActiveTouches()
         rootView?.popupOverlay?.hide()
         rootView?.candidateMenuOverlay?.hide()
+        rootView?.stickerActionOverlay?.hide()
+        searchInputActive = false
         clearComposing(refreshUi = false)
         clearUndoBuffer(refreshToolbar = false)
         resetAutoPhraseBuffer()
@@ -238,12 +272,14 @@ class ShurufaInputMethodService :
     }
 
     private fun applyEditorInfo(info: EditorInfo?) {
+        cancelMediaNetworkWork()
         fieldProfile = InputFieldClassifier.classify(info)
         currentPanel = when (fieldProfile.initialLayout) {
             InputFieldClassifier.LayoutMode.NUMERIC -> KeyboardRootView.PanelMode.NUMERIC
             InputFieldClassifier.LayoutMode.QWERTY -> KeyboardRootView.PanelMode.QWERTY
         }
         shiftState = QwertyKeyboardView.ShiftState.OFF
+        searchInputActive = false
         clearComposing(refreshUi = false)
         clearUndoBuffer(refreshToolbar = false)
         resetAutoPhraseBuffer()
@@ -281,7 +317,9 @@ class ShurufaInputMethodService :
             displayComposing = if (activeComposing) displayComposing else "",
             candidates = if (activeComposing) currentCandidates else emptyList(),
             showWubiHint = config.showWubiReverseHint,
-            expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES
+            expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES,
+            searchInputActive = searchInputActive && !fieldProfile.isPassword,
+            searchQueryText = searchQueryBuffer.toString()
         )
         root.qwertyView.updateState(
             config = config,
@@ -301,6 +339,8 @@ class ShurufaInputMethodService :
         root.clipboardPanelView.updateConfig(config, landscape)
         root.editPanelView.updateState(config, fieldProfile.actionLabel, landscape)
         root.emojiSymbolPanelView.updateConfig(config, landscape)
+        root.mediaSearchPanelView.updateConfig(config, landscape)
+        root.mediaSearchPanelView.setState(activeMediaSourceId, searchQueryBuffer.toString(), currentMediaItems, mediaStatusMessage)
     }
 
     private fun refreshToolbarAndPanel() {
@@ -319,7 +359,9 @@ class ShurufaInputMethodService :
             displayComposing = if (activeComposing) displayComposing else "",
             candidates = if (activeComposing) currentCandidates else emptyList(),
             showWubiHint = config.showWubiReverseHint,
-            expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES
+            expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES,
+            searchInputActive = searchInputActive && !fieldProfile.isPassword,
+            searchQueryText = searchQueryBuffer.toString()
         )
         root.candidatePanelView.setCandidates(if (activeComposing) currentCandidates else emptyList())
     }
@@ -428,6 +470,16 @@ class ShurufaInputMethodService :
                 }
                 refreshToolbarAndPanel()
             }
+
+            override fun onSearchSubmitClicked() {
+                submitMediaSearch()
+            }
+
+            override fun onSearchCancelClicked() {
+                searchInputActive = false
+                if (composingBuffer.isNotEmpty()) clearComposing(refreshUi = false)
+                openMediaPanel()
+            }
         }
 
         root.candidatePanelView.listener = object : CandidatePanelView.Listener {
@@ -512,8 +564,132 @@ class ShurufaInputMethodService :
                 refreshToolbarAndPanel()
             }
 
+            override fun onOpenMediaSearch() {
+                if (fieldProfile.isPassword) {
+                    showHintToast("密码框已启用隐私熔断，禁止打开联网搜图")
+                    return
+                }
+                openMediaPanel()
+            }
+
             override fun onHaptic(isFunctionKey: Boolean) {
                 hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey)
+            }
+        }
+
+        root.mediaSearchPanelView.listener = object : MediaSearchPanelView.Listener {
+            override fun onStartSearchInput() {
+                if (fieldProfile.isPassword) return
+                searchInputActive = true
+                currentPanel = KeyboardRootView.PanelMode.QWERTY
+                refreshToolbarAndPanel()
+            }
+
+            override fun onSourceSelected(sourceId: String) {
+                activeMediaSourceId = sourceId
+                if (sourceId == MediaSearchPanelView.SOURCE_FAV) {
+                    loadFavoriteStickers()
+                } else {
+                    executeMediaSearch(searchQueryBuffer.toString(), sourceId, debounced = false)
+                }
+            }
+
+            override fun onHotTagClicked(tag: String) {
+                searchQueryBuffer.setLength(0)
+                searchQueryBuffer.append(tag)
+                if (activeMediaSourceId == MediaSearchPanelView.SOURCE_FAV) {
+                    activeMediaSourceId = defaultEnabledMediaSourceId()
+                }
+                executeMediaSearch(tag, activeMediaSourceId, debounced = false)
+            }
+
+            override fun onRefreshIndexClicked() {
+                if (activeMediaSourceId != ChineseBqbProvider.SOURCE_ID) return
+                refreshChineseBqbIndex()
+            }
+
+            override fun onMediaClicked(item: MediaItem) {
+                sendMediaItem(item)
+            }
+
+            override fun onMediaLongPressed(item: MediaItem) {
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
+                serviceScope.launch {
+                    val fav = favoriteStickersDb.isFavorite(item.url)
+                    withContext(Dispatchers.Main) {
+                        root.stickerActionOverlay.show(item, fav)
+                    }
+                }
+            }
+
+            override fun onSwitchToEmoji() {
+                cancelMediaNetworkWork()
+                currentPanel = KeyboardRootView.PanelMode.EMOJI_SYMBOL
+                root.emojiSymbolPanelView.openTab(
+                    EmojiSymbolPanelView.PanelTab.EMOJI,
+                    if (fieldProfile.isPassword) emptyList() else prefs.getRecentEmojis()
+                )
+                refreshToolbarAndPanel()
+            }
+
+            override fun onSwitchToSymbols() {
+                cancelMediaNetworkWork()
+                currentPanel = KeyboardRootView.PanelMode.EMOJI_SYMBOL
+                root.emojiSymbolPanelView.openTab(
+                    EmojiSymbolPanelView.PanelTab.SYMBOL,
+                    if (fieldProfile.isPassword) emptyList() else prefs.getRecentEmojis()
+                )
+                refreshToolbarAndPanel()
+            }
+
+            override fun onReturnToKeyboard() {
+                cancelMediaNetworkWork()
+                searchInputActive = false
+                currentPanel = KeyboardRootView.PanelMode.QWERTY
+                refreshToolbarAndPanel()
+            }
+        }
+
+        root.stickerActionOverlay.listener = object : StickerActionOverlayView.Listener {
+            override fun onShare(item: MediaItem) {
+                serviceScope.launch {
+                    val media = MediaCommitter.downloadToCache(this@ShurufaInputMethodService, item.url)
+                    withContext(Dispatchers.Main) {
+                        if (media != null) {
+                            MediaCommitter.shareImage(this@ShurufaInputMethodService, media, item.title)
+                        } else {
+                            showHintToast("图片下载失败，请检查网络审计日志或图源设置")
+                        }
+                    }
+                }
+            }
+
+            override fun onSaveToGallery(item: MediaItem) {
+                serviceScope.launch {
+                    val media = MediaCommitter.downloadToCache(this@ShurufaInputMethodService, item.url)
+                    val ok = media != null && MediaCommitter.saveToGallery(this@ShurufaInputMethodService, media)
+                    withContext(Dispatchers.Main) {
+                        showHintToast(if (ok) "已保存到相册 Pictures/Shurufa" else "保存失败，请稍后重试")
+                    }
+                }
+            }
+
+            override fun onToggleFavorite(item: MediaItem) {
+                serviceScope.launch {
+                    val nowFav = if (favoriteStickersDb.isFavorite(item.url)) {
+                        favoriteStickersDb.remove(item.url)
+                        false
+                    } else {
+                        favoriteStickersDb.addOrUpdate(item.url, item.title, item.sourceId)
+                        true
+                    }
+                    withContext(Dispatchers.Main) {
+                        showHintToast(if (nowFav) "已收藏到本地表情" else "已取消收藏")
+                        if (activeMediaSourceId == MediaSearchPanelView.SOURCE_FAV) {
+                            loadFavoriteStickers()
+                        }
+                    }
+                }
             }
         }
 
@@ -558,6 +734,11 @@ class ShurufaInputMethodService :
                     }
                 }
                 resetAutoPhraseBuffer()
+                if (searchInputActive) {
+                    searchQueryBuffer.append(text)
+                    refreshToolbarAndPanel()
+                    return
+                }
                 currentInputConnection?.commitText(text, 1)
             }
 
@@ -577,6 +758,10 @@ class ShurufaInputMethodService :
                 if (composingBuffer.isNotEmpty()) {
                     composingBuffer.deleteCharAt(composingBuffer.length - 1)
                     if (composingBuffer.isEmpty()) clearComposing(refreshUi = true) else triggerEngineQuery()
+                } else if (searchInputActive && searchQueryBuffer.isNotEmpty()) {
+                    val cp = Character.codePointBefore(searchQueryBuffer, searchQueryBuffer.length)
+                    searchQueryBuffer.delete(searchQueryBuffer.length - Character.charCount(cp), searchQueryBuffer.length)
+                    refreshToolbarAndPanel()
                 } else {
                     resetAutoPhraseBuffer()
                     deleteOneGrapheme(recordUndo = false)
@@ -656,6 +841,11 @@ class ShurufaInputMethodService :
             override fun onCommitText(text: String) {
                 clearUndoBuffer(refreshToolbar = true)
                 resetAutoPhraseBuffer()
+                if (searchInputActive) {
+                    searchQueryBuffer.append(text)
+                    refreshToolbarAndPanel()
+                    return
+                }
                 currentInputConnection?.commitText(text, 1)
             }
 
@@ -768,6 +958,12 @@ class ShurufaInputMethodService :
     }
 
     private fun commitCandidate(candidate: Candidate) {
+        if (searchInputActive) {
+            searchQueryBuffer.append(candidate.displayWord)
+            hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
+            clearComposing(refreshUi = true)
+            return
+        }
         val ic = currentInputConnection ?: return
         ic.commitText(candidate.displayWord, 1)
         hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
@@ -784,6 +980,11 @@ class ShurufaInputMethodService :
     private fun commitRawComposing() {
         val raw = composingBuffer.toString()
         if (raw.isEmpty()) return
+        if (searchInputActive) {
+            searchQueryBuffer.append(raw)
+            clearComposing(refreshUi = true)
+            return
+        }
         currentInputConnection?.commitText(raw, 1)
         resetAutoPhraseBuffer()
         clearComposing(refreshUi = true)
@@ -900,6 +1101,10 @@ class ShurufaInputMethodService :
             commitRawComposing()
             return
         }
+        if (searchInputActive) {
+            submitMediaSearch()
+            return
+        }
         resetAutoPhraseBuffer()
         val ic = currentInputConnection ?: return
         if (fieldProfile.performsEditorAction) {
@@ -910,6 +1115,168 @@ class ShurufaInputMethodService :
         } else {
             ic.commitText("\n", 1)
         }
+    }
+
+    private fun defaultEnabledMediaSourceId(): String = when {
+        config.chineseBqbEnabled -> ChineseBqbProvider.SOURCE_ID
+        config.apihzEnabled -> ApihzMediaProvider.SOURCE_ID
+        config.customSourceEnabled -> CustomMediaProvider.SOURCE_ID
+        else -> MediaSearchPanelView.SOURCE_FAV
+    }
+
+    private fun openMediaPanel() {
+        currentPanel = KeyboardRootView.PanelMode.MEDIA_SEARCH
+        refreshToolbarAndPanel()
+        if (activeMediaSourceId == MediaSearchPanelView.SOURCE_FAV) {
+            loadFavoriteStickers()
+        } else {
+            rootView?.mediaSearchPanelView?.setState(
+                activeMediaSourceId,
+                searchQueryBuffer.toString(),
+                currentMediaItems,
+                mediaStatusMessage
+            )
+        }
+    }
+
+    private fun submitMediaSearch() {
+        searchInputActive = false
+        if (activeMediaSourceId == MediaSearchPanelView.SOURCE_FAV) {
+            activeMediaSourceId = defaultEnabledMediaSourceId()
+        }
+        currentPanel = KeyboardRootView.PanelMode.MEDIA_SEARCH
+        refreshToolbarAndPanel()
+        if (activeMediaSourceId == MediaSearchPanelView.SOURCE_FAV) {
+            loadFavoriteStickers()
+        } else {
+            executeMediaSearch(searchQueryBuffer.toString(), activeMediaSourceId, debounced = true)
+        }
+    }
+
+    private fun loadFavoriteStickers() {
+        cancelMediaNetworkWork()
+        serviceScope.launch {
+            val favs = favoriteStickersDb.listActive().map {
+                MediaItem(it.url, it.title, it.sourceId)
+            }
+            withContext(Dispatchers.Main) {
+                currentMediaItems = favs
+                mediaStatusMessage = if (favs.isEmpty()) {
+                    "暂无本地收藏。搜图后长按任意表情可收藏到本地。"
+                } else {
+                    "本地收藏 ${favs.size} 张"
+                }
+                rootView?.mediaSearchPanelView?.setState(
+                    MediaSearchPanelView.SOURCE_FAV,
+                    searchQueryBuffer.toString(),
+                    favs,
+                    mediaStatusMessage
+                )
+            }
+        }
+    }
+
+    private fun executeMediaSearch(keyword: String, sourceId: String, debounced: Boolean) {
+        if (fieldProfile.isPassword) return
+        activeMediaSearchJob?.cancel()
+        mediaStatusMessage = "正在搜索「${keyword.ifEmpty { "热门" }}」…"
+        currentMediaItems = emptyList()
+        rootView?.mediaSearchPanelView?.setState(sourceId, keyword, emptyList(), mediaStatusMessage)
+
+        activeMediaSearchJob = serviceScope.launch {
+            if (debounced) delay(500L)
+            val result = when (sourceId) {
+                ChineseBqbProvider.SOURCE_ID -> chineseBqbProvider.search(keyword)
+                ApihzMediaProvider.SOURCE_ID -> apihzProvider.search(keyword)
+                CustomMediaProvider.SOURCE_ID -> customMediaProvider.search(keyword)
+                else -> MediaResult.Error("当前图源未启用，请在设置页开启")
+            }
+            withContext(Dispatchers.Main) {
+                when (result) {
+                    is MediaResult.Success -> {
+                        currentMediaItems = result.items
+                        mediaStatusMessage = result.notice.orEmpty()
+                    }
+                    is MediaResult.Error -> {
+                        currentMediaItems = emptyList()
+                        mediaStatusMessage = result.message
+                    }
+                }
+                rootView?.mediaSearchPanelView?.setState(
+                    sourceId,
+                    keyword,
+                    currentMediaItems,
+                    mediaStatusMessage
+                )
+            }
+        }
+    }
+
+    private fun refreshChineseBqbIndex() {
+        if (fieldProfile.isPassword) return
+        activeMediaSearchJob?.cancel()
+        mediaStatusMessage = "正在拉取最新 ChineseBQB 索引…"
+        rootView?.mediaSearchPanelView?.setState(
+            ChineseBqbProvider.SOURCE_ID,
+            searchQueryBuffer.toString(),
+            emptyList(),
+            mediaStatusMessage
+        )
+        activeMediaSearchJob = serviceScope.launch {
+            val result = chineseBqbProvider.refreshIndex()
+            withContext(Dispatchers.Main) {
+                when (result) {
+                    is MediaResult.Success -> {
+                        currentMediaItems = result.items
+                        mediaStatusMessage = result.notice.orEmpty()
+                    }
+                    is MediaResult.Error -> {
+                        currentMediaItems = emptyList()
+                        mediaStatusMessage = result.message
+                    }
+                }
+                rootView?.mediaSearchPanelView?.setState(
+                    ChineseBqbProvider.SOURCE_ID,
+                    searchQueryBuffer.toString(),
+                    currentMediaItems,
+                    mediaStatusMessage
+                )
+            }
+        }
+    }
+
+    private fun sendMediaItem(item: MediaItem) {
+        if (fieldProfile.isPassword) return
+        hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = false)
+        showHintToast("正在发送表情…")
+        serviceScope.launch {
+            val media = MediaCommitter.downloadToCache(this@ShurufaInputMethodService, item.url)
+            withContext(Dispatchers.Main) {
+                if (media == null) {
+                    showHintToast("图片下载失败，可在设置页查看网络审计日志")
+                    return@withContext
+                }
+                when (MediaCommitter.commitToInput(
+                    this@ShurufaInputMethodService,
+                    currentInputConnection,
+                    currentInputEditorInfo,
+                    media,
+                    item.title
+                )) {
+                    MediaCommitter.CommitOutcome.COMMITTED_DIRECT -> Unit
+                    MediaCommitter.CommitOutcome.COPIED_TO_CLIPBOARD ->
+                        showHintToast("已复制图片，点击输入框粘贴")
+                    MediaCommitter.CommitOutcome.FAILED ->
+                        showHintToast("当前应用不支持直接发送，可长按使用系统分享")
+                }
+            }
+        }
+    }
+
+    private fun cancelMediaNetworkWork() {
+        activeMediaSearchJob?.cancel()
+        activeMediaSearchJob = null
+        ShurufaHttpClient.cancelAllInFlight()
     }
 
     private fun showHintToast(message: String) {

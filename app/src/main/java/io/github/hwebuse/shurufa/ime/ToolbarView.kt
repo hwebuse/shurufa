@@ -39,6 +39,8 @@ class ToolbarView(context: Context) : View(context) {
         fun onCandidateSelected(candidate: Candidate)
         fun onCandidateLongPressed(candidate: Candidate)
         fun onToggleExpandCandidates()
+        fun onSearchSubmitClicked()
+        fun onSearchCancelClicked()
     }
 
     var listener: Listener? = null
@@ -56,10 +58,17 @@ class ToolbarView(context: Context) : View(context) {
     private var rawComposing: String = ""
     private var displayComposing: String = ""
     private var candidates: List<Candidate> = emptyList()
+    private var searchInputActive: Boolean = false
+    private var searchQueryText: String = ""
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pinPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 1.75f * density
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = (1f * density).coerceAtLeast(1f)
     }
@@ -112,7 +121,9 @@ class ToolbarView(context: Context) : View(context) {
         displayComposing: String = "",
         candidates: List<Candidate> = emptyList(),
         showWubiHint: Boolean = true,
-        expanded: Boolean = false
+        expanded: Boolean = false,
+        searchInputActive: Boolean = false,
+        searchQueryText: String = ""
     ) {
         val composingChanged = this.rawComposing != rawComposing
         this.inputMode = inputMode
@@ -124,6 +135,8 @@ class ToolbarView(context: Context) : View(context) {
         this.candidates = candidates
         this.showWubiHint = showWubiHint
         this.expanded = expanded
+        this.searchInputActive = searchInputActive
+        this.searchQueryText = searchQueryText
         if (composingChanged) {
             scrollXOffset = 0f
         }
@@ -153,10 +166,18 @@ class ToolbarView(context: Context) : View(context) {
         if (w <= 0f || h <= 0f) return
 
         when {
-            !passwordMode && undoCharCount > 0 && rawComposing.isEmpty() -> {
+            !passwordMode && undoCharCount > 0 && rawComposing.isEmpty() && !searchInputActive -> {
                 val closeW = 48f * density
                 slots.add(Slot(ID_UNDO, "撤销删除（${undoCharCount} 字）", RectF(8f * density, 5f * density, w - closeW - 4f * density, h - 5f * density)))
                 slots.add(Slot(ID_UNDO_DISMISS, "×", RectF(w - closeW, 0f, w, h)))
+            }
+            !passwordMode && searchInputActive && rawComposing.isEmpty() -> {
+                val cancelW = 44f * density
+                val goW = 58f * density
+                slots.add(Slot(ID_SEARCH_CANCEL, "×", RectF(4f * density, 4f * density, cancelW, h - 4f * density)))
+                val label = if (searchQueryText.isEmpty()) "用键盘输入搜图词…" else "搜：$searchQueryText"
+                slots.add(Slot(ID_SEARCH_BOX, label, RectF(cancelW + 4f * density, 5f * density, w - goW - 8f * density, h - 5f * density)))
+                slots.add(Slot(ID_SEARCH_GO, "搜索", RectF(w - goW - 4f * density, 5f * density, w - 6f * density, h - 5f * density)))
             }
             passwordMode -> {
                 val btnW = 52f * density
@@ -254,6 +275,35 @@ class ToolbarView(context: Context) : View(context) {
                     boldPaint.color = palette.shieldText
                     drawCenteredText(canvas, "🔒 ${slot.label}", slot.rect.centerX(), slot.rect.centerY(), boldPaint)
                 }
+                ID_SEARCH_BOX -> {
+                    pillPaint.color = palette.keyBg
+                    canvas.drawRoundRect(slot.rect, 8f * density, 8f * density, pillPaint)
+                    textPaint.textSize = 13f * density
+                    textPaint.color = if (searchQueryText.isEmpty()) palette.hintText else palette.keyText
+                    drawCenteredText(canvas, slot.label, slot.rect.centerX(), slot.rect.centerY(), textPaint)
+                }
+                ID_SEARCH_GO -> {
+                    pillPaint.color = if (isPressed) palette.accentPressedBg else palette.accentBg
+                    canvas.drawRoundRect(slot.rect, 8f * density, 8f * density, pillPaint)
+                    boldPaint.textSize = 12.5f * density
+                    boldPaint.color = palette.accentText
+                    drawCenteredText(canvas, slot.label, slot.rect.centerX(), slot.rect.centerY(), boldPaint)
+                }
+                ID_EMOJI, ID_CLIP, ID_EDIT, ID_SETTINGS, ID_HIDE -> {
+                    if (isPressed) {
+                        pillPaint.color = palette.keyPressedBg
+                        tempRect.set(slot.rect.left + 4f * density, 5f * density, slot.rect.right - 4f * density, h - 5f * density)
+                        canvas.drawRoundRect(tempRect, 8f * density, 8f * density, pillPaint)
+                    }
+                    iconPaint.color = palette.keyText
+                    when (slot.id) {
+                        ID_EMOJI -> CanvasIcons.drawSmiley(canvas, slot.rect.centerX(), slot.rect.centerY(), 9.2f * density, iconPaint)
+                        ID_CLIP -> CanvasIcons.drawClipboard(canvas, slot.rect.centerX(), slot.rect.centerY(), 17.5f * density, iconPaint)
+                        ID_EDIT -> CanvasIcons.drawCursorEdit(canvas, slot.rect.centerX(), slot.rect.centerY(), 17.5f * density, iconPaint)
+                        ID_SETTINGS -> CanvasIcons.drawGear(canvas, slot.rect.centerX(), slot.rect.centerY(), 8.8f * density, iconPaint)
+                        ID_HIDE -> CanvasIcons.drawChevronDown(canvas, slot.rect.centerX(), slot.rect.centerY(), 16f * density, iconPaint)
+                    }
+                }
                 else -> {
                     if (isPressed) {
                         pillPaint.color = palette.keyPressedBg
@@ -266,7 +316,7 @@ class ToolbarView(context: Context) : View(context) {
                     }
                     val highlight = (slot.id == ID_TRAD && traditionalMode) || slot.id == ID_MODE
                     val paint = if (highlight) boldPaint else textPaint
-                    paint.textSize = if (slot.id == ID_HIDE || slot.id == ID_UNDO_DISMISS) 18f * density else 12.5f * density
+                    paint.textSize = if (slot.id == ID_UNDO_DISMISS || slot.id == ID_SEARCH_CANCEL) 18f * density else 12.5f * density
                     paint.color = if (highlight) palette.shieldText else palette.keyText
                     drawCenteredText(canvas, slot.label, slot.rect.centerX(), slot.rect.centerY(), paint)
                 }
@@ -483,6 +533,8 @@ class ToolbarView(context: Context) : View(context) {
             ID_HIDE -> l.onHideKeyboard()
             ID_UNDO -> l.onUndoDeleteClicked()
             ID_UNDO_DISMISS -> l.onDismissUndoClicked()
+            ID_SEARCH_GO -> l.onSearchSubmitClicked()
+            ID_SEARCH_CANCEL -> l.onSearchCancelClicked()
         }
     }
 
@@ -497,5 +549,8 @@ class ToolbarView(context: Context) : View(context) {
         const val ID_UNDO = "undo"
         const val ID_UNDO_DISMISS = "undo_dismiss"
         const val ID_SHIELD = "shield"
+        const val ID_SEARCH_BOX = "search_box"
+        const val ID_SEARCH_GO = "search_go"
+        const val ID_SEARCH_CANCEL = "search_cancel"
     }
 }

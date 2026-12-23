@@ -32,6 +32,7 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
         fun onItemSelected(text: String, isEmoji: Boolean)
         fun onBackspaceTap()
         fun onReturnToKeyboard()
+        fun onOpenMediaSearch()
         fun onHaptic(isFunctionKey: Boolean)
     }
 
@@ -61,6 +62,7 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
     }
     private val backBtn = makeFooterBtn("← 返回")
     private val emojiTabBtn = makeFooterBtn("Emoji")
+    private val mediaTabBtn = makeFooterBtn("搜图")
     private val symbolTabBtn = makeFooterBtn("符号")
     private val backspaceBtn = makeFooterBtn("⌫")
     private var backspaceRepeat: Runnable? = null
@@ -72,10 +74,11 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
         categoryScroll.addView(categoryRow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
 
         footer.setPadding(pad, (4f * density).roundToInt(), pad, (4f * density).roundToInt())
-        footer.addView(backBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1.2f).apply { marginEnd = (4f * density).roundToInt() })
+        footer.addView(backBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1.1f).apply { marginEnd = (4f * density).roundToInt() })
         footer.addView(emojiTabBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = (4f * density).roundToInt() })
+        footer.addView(mediaTabBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = (4f * density).roundToInt() })
         footer.addView(symbolTabBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = (4f * density).roundToInt() })
-        footer.addView(backspaceBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        footer.addView(backspaceBtn, LayoutParams(0, LayoutParams.MATCH_PARENT, 0.9f))
 
         addView(categoryScroll, LayoutParams(LayoutParams.MATCH_PARENT, (34f * density).roundToInt()))
         addView(gridView, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -88,6 +91,10 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
         emojiTabBtn.setOnClickListener {
             listener?.onHaptic(true)
             switchTab(PanelTab.EMOJI)
+        }
+        mediaTabBtn.setOnClickListener {
+            listener?.onHaptic(true)
+            listener?.onOpenMediaSearch()
         }
         symbolTabBtn.setOnClickListener {
             listener?.onHaptic(true)
@@ -170,7 +177,7 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
     }
 
     private fun styleFooterButtons() {
-        listOf(backBtn, backspaceBtn).forEach { btn ->
+        listOf(backBtn, mediaTabBtn, backspaceBtn).forEach { btn ->
             btn.setTextColor(palette.keyText)
             btn.background = GradientDrawable().apply {
                 setColor(palette.funcKeyBg)

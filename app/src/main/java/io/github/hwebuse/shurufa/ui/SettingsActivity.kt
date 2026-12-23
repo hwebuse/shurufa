@@ -68,14 +68,20 @@ import io.github.hwebuse.shurufa.config.ImeConfig
 import io.github.hwebuse.shurufa.config.ImePreferences
 import io.github.hwebuse.shurufa.config.OneHandMode
 import io.github.hwebuse.shurufa.data.BaseDictHelper
+import io.github.hwebuse.shurufa.data.NetworkAuditEntry
 import io.github.hwebuse.shurufa.data.UserDictHelper
 import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.ime.HapticHelper
 import io.github.hwebuse.shurufa.ime.SwipeSymbolMap
+import io.github.hwebuse.shurufa.network.ShurufaHttpClient
+import io.github.hwebuse.shurufa.security.SecurePrefsStore
 import io.github.hwebuse.shurufa.ui.theme.ShurufaTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -146,6 +152,9 @@ private fun SettingsScreen(
 ) {
     var editingKey by remember { mutableStateOf<Char?>(null) }
     var showClearUserDictDialog by remember { mutableStateOf(false) }
+    var showAuditDialog by remember { mutableStateOf(false) }
+    var auditLogs by remember { mutableStateOf<List<NetworkAuditEntry>>(emptyList()) }
+    var mediaCacheText by remember { mutableStateOf("计算中…") }
     var dictSummary by remember { mutableStateOf("正在读取本地词库信息…") }
     var userEntryCount by remember { mutableIntStateOf(0) }
     var normalTestText by remember { mutableStateOf("") }
@@ -153,6 +162,13 @@ private fun SettingsScreen(
     var numberTestText by remember { mutableStateOf("") }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val secureStore = remember { SecurePrefsStore(context) }
+    var apihzId by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_APIHZ_ID).orEmpty()) }
+    var apihzKey by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_APIHZ_KEY).orEmpty()) }
+    var bqbProxy by remember { mutableStateOf(config.chineseBqbProxyPrefix) }
+    var customUrl by remember { mutableStateOf(config.customSourceUrl) }
+    var customPath by remember { mutableStateOf(config.customSourceJsonPath) }
+    var extraHosts by remember { mutableStateOf(config.extraImageHosts) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -165,10 +181,13 @@ private fun SettingsScreen(
             val wubi = meta["wubi_count"] ?: "-"
             val py = meta["pinyin_count"] ?: "-"
             val rev = meta["reverse_count"] ?: "-"
-            Triple("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, Unit)
-        }.let { (summary, count, _) ->
+            val cacheBytes = ShurufaHttpClient.getMediaCacheBytes(context)
+            val cacheMb = String.format(Locale.US, "%.2f MB / 50.00 MB", cacheBytes / (1024.0 * 1024.0))
+            Triple("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, cacheMb)
+        }.let { (summary, count, cacheMb) ->
             dictSummary = summary
             userEntryCount = count
+            mediaCacheText = cacheMb
         }
     }
 
@@ -446,7 +465,169 @@ private fun SettingsScreen(
                 }
             }
 
-            // 5. 实机快速测试区
+            // 5. 联网搜图 / 表情包与网络审计（阶段 4）
+            SectionCard(title = "表情包搜图与网络透明审计") {
+                Text(
+                    "打字全程 100% 离线，仅在主动打开「搜图」面板发起搜索时联网；所有请求受 OkHttp 域名白名单（含重定向校验）与本地审计日志强制管控。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+
+                SwitchRow(
+                    title = "启用 ChineseBQB 开源表情索引",
+                    subtitle = "本地离线匹配关键词（搜索词绝不上传第三方）",
+                    checked = config.chineseBqbEnabled,
+                    onCheckedChange = { onConfigUpdate { prefs.setChineseBqbEnabled(it) } }
+                )
+                if (config.chineseBqbEnabled) {
+                    OutlinedTextField(
+                        value = bqbProxy,
+                        onValueChange = { bqbProxy = it },
+                        label = { Text("可选加速代理前缀（如 https://ghproxy.net）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(onClick = { onConfigUpdate { prefs.setChineseBqbProxyPrefix(bqbProxy) } }) {
+                        Text("保存代理前缀")
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+                SwitchRow(
+                    title = "启用接口盒子 (cn.apihz.cn)",
+                    subtitle = "国内免费中文表情包源（内置 10 次/分钟防抖限流）",
+                    checked = config.apihzEnabled,
+                    onCheckedChange = { onConfigUpdate { prefs.setApihzEnabled(it) } }
+                )
+                if (config.apihzEnabled) {
+                    val channels = listOf("official" to "官方库", "baidu" to "百度通道", "sogou" to "搜狗通道")
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        channels.forEachIndexed { idx, (code, label) ->
+                            SegmentedButton(
+                                selected = config.apihzChannel == code,
+                                onClick = { onConfigUpdate { prefs.setApihzChannel(code) } },
+                                shape = SegmentedButtonDefaults.itemShape(idx, channels.size)
+                            ) {
+                                Text(label, maxLines = 1)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = apihzId,
+                        onValueChange = { apihzId = it },
+                        label = { Text("接口盒子 ID（Android Keystore 加密存储）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = apihzKey,
+                        onValueChange = { apihzKey = it },
+                        label = { Text("接口盒子 Key（加密存储，审计日志自动脱敏）") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(onClick = {
+                        secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_ID, apihzId.trim())
+                        secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_KEY, apihzKey.trim())
+                    }) {
+                        Text("安全保存凭据")
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
+                SwitchRow(
+                    title = "启用自定义 REST / JSON 索引源",
+                    subtitle = "URL 支持 {query} 与 {page} 占位符",
+                    checked = config.customSourceEnabled,
+                    onCheckedChange = { onConfigUpdate { prefs.setCustomSourceEnabled(it) } }
+                )
+                if (config.customSourceEnabled) {
+                    OutlinedTextField(
+                        value = customUrl,
+                        onValueChange = { customUrl = it },
+                        label = { Text("自定义 URL 模板") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedTextField(
+                        value = customPath,
+                        onValueChange = { customPath = it },
+                        label = { Text("图片数组 JSON 路径（如 res 或 data[].url）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SwitchRow(
+                        title = "允许该自定义域名使用 HTTP",
+                        subtitle = "仅用于私有局域网服务，默认关闭",
+                        checked = config.allowHttpForCustomHost,
+                        onCheckedChange = { onConfigUpdate { prefs.setAllowHttpForCustomHost(it) } }
+                    )
+                    TextButton(onClick = {
+                        onConfigUpdate {
+                            prefs.setCustomSourceUrl(customUrl)
+                            prefs.setCustomSourceJsonPath(customPath)
+                        }
+                    }) {
+                        Text("保存自定义源")
+                    }
+                }
+
+                OutlinedTextField(
+                    value = extraHosts,
+                    onValueChange = { extraHosts = it },
+                    label = { Text("额外授权图片 CDN 域名（逗号分隔）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(onClick = { onConfigUpdate { prefs.setExtraImageHosts(extraHosts) } }) {
+                    Text("保存额外白名单域名")
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Text("表情包磁盘缓存：$mediaCacheText", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val rows = withContext(Dispatchers.IO) {
+                                    ShurufaHttpClient.auditDb(context).listRecent(120)
+                                }
+                                auditLogs = rows
+                                showAuditDialog = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("网络审计日志", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    ShurufaHttpClient.clearMediaCache(context)
+                                }
+                                mediaCacheText = "0.00 MB / 50.00 MB"
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("清除缓存", maxLines = 1)
+                    }
+                }
+            }
+
+            // 6. 实机快速测试区
             SectionCard(title = "键盘实机测试区") {
                 OutlinedTextField(
                     value = normalTestText,
@@ -483,7 +664,7 @@ private fun SettingsScreen(
                 Text("版本：v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "当前阶段 3 构建未声明 INTERNET 权限，剪贴板/编辑/Emoji/词库/简繁均 100% 离线，零第三方统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
+                    "当前阶段 4 构建仅在用户主动打开「搜图」并搜索时联网，受 OkHttp 白名单与审计日志管控；打字/词库/简繁/剪贴板/Emoji 仍 100% 离线，零统计/埋点/广告/黑盒引擎。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -529,6 +710,56 @@ private fun SettingsScreen(
                 TextButton(onClick = { showClearUserDictDialog = false }) {
                     Text("取消")
                 }
+            }
+        )
+    }
+
+    if (showAuditDialog) {
+        val fmt = remember { SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { showAuditDialog = false },
+            title = { Text("网络审计日志（最近 ${auditLogs.size} 条）") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (auditLogs.isEmpty()) {
+                        Text("暂无任何网络请求记录（完全离线）。", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        auditLogs.forEach { entry ->
+                            val statusTag = if (!entry.allowed) "已拦截" else "HTTP ${entry.httpStatus}"
+                            Text(
+                                "${fmt.format(Date(entry.ts))} · $statusTag · ${entry.host}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (entry.allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                "${entry.method} ${entry.urlRedacted}\n上行 ${entry.txBytes}B · 下行 ${entry.rxBytes}B · ${entry.durationMs}ms" +
+                                    (entry.errorMsg?.let { " · $it" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAuditDialog = false }) { Text("关闭") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            ShurufaHttpClient.auditDb(context).clearAll()
+                        }
+                        auditLogs = emptyList()
+                    }
+                }) { Text("清空日志") }
             }
         )
     }

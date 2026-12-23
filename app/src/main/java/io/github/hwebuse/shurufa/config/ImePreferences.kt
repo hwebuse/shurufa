@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.engine.QueryOptions
 import io.github.hwebuse.shurufa.ime.SwipeSymbolMap
+import io.github.hwebuse.shurufa.network.WhitelistConfig
 
 enum class OneHandMode(val value: Int, val label: String) {
     OFF(0, "关闭"),
@@ -34,7 +35,17 @@ data class ImeConfig(
     val autoCommit4Code: Boolean = true,
     val pushCommit5Code: Boolean = true,
     val showWubiReverseHint: Boolean = true,
-    val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default()
+    val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default(),
+    // 阶段 4 图源配置（非敏感参数；API Key/ID 存 SecurePrefsStore）
+    val apihzEnabled: Boolean = false,
+    val apihzChannel: String = "official", // official | baidu | sogou
+    val chineseBqbEnabled: Boolean = true,
+    val chineseBqbProxyPrefix: String = "",
+    val customSourceEnabled: Boolean = false,
+    val customSourceUrl: String = "",
+    val customSourceJsonPath: String = "res",
+    val extraImageHosts: String = "",
+    val allowHttpForCustomHost: Boolean = false
 ) {
     fun toQueryOptions(): QueryOptions = QueryOptions(
         mode = inputMode,
@@ -44,6 +55,21 @@ data class ImeConfig(
         pushCommit5Code = pushCommit5Code,
         showWubiReverseHint = showWubiReverseHint,
         traditionalMode = traditionalMode
+    )
+
+    fun toWhitelistConfig(): WhitelistConfig = WhitelistConfig(
+        apihzEnabled = apihzEnabled,
+        apihzChannel = apihzChannel,
+        chineseBqbEnabled = chineseBqbEnabled,
+        chineseBqbProxyPrefix = chineseBqbProxyPrefix,
+        customSourceEnabled = customSourceEnabled,
+        customSourceUrl = customSourceUrl,
+        extraImageHosts = extraImageHosts
+            .split(',', ';', '\n', ' ')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet(),
+        allowHttpForCustomHost = allowHttpForCustomHost
     )
 }
 
@@ -72,7 +98,16 @@ class ImePreferences(context: Context) {
         autoCommit4Code = prefs.getBoolean(KEY_AUTO_COMMIT_4, true),
         pushCommit5Code = prefs.getBoolean(KEY_PUSH_COMMIT_5, true),
         showWubiReverseHint = prefs.getBoolean(KEY_SHOW_WUBI_HINT, true),
-        swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null))
+        swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null)),
+        apihzEnabled = prefs.getBoolean(KEY_APIHZ_ENABLED, false),
+        apihzChannel = prefs.getString(KEY_APIHZ_CHANNEL, "official") ?: "official",
+        chineseBqbEnabled = prefs.getBoolean(KEY_CHINESEBQB_ENABLED, true),
+        chineseBqbProxyPrefix = prefs.getString(KEY_CHINESEBQB_PROXY, "") ?: "",
+        customSourceEnabled = prefs.getBoolean(KEY_CUSTOM_SOURCE_ENABLED, false),
+        customSourceUrl = prefs.getString(KEY_CUSTOM_SOURCE_URL, "") ?: "",
+        customSourceJsonPath = prefs.getString(KEY_CUSTOM_SOURCE_PATH, "res") ?: "res",
+        extraImageHosts = prefs.getString(KEY_EXTRA_IMAGE_HOSTS, "") ?: "",
+        allowHttpForCustomHost = prefs.getBoolean(KEY_ALLOW_HTTP_CUSTOM, false)
     )
 
     fun setHeightScalePercent(value: Int) =
@@ -122,6 +157,33 @@ class ImePreferences(context: Context) {
 
     fun setShowWubiReverseHint(value: Boolean) =
         prefs.edit().putBoolean(KEY_SHOW_WUBI_HINT, value).apply()
+
+    fun setApihzEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_APIHZ_ENABLED, value).apply()
+
+    fun setApihzChannel(value: String) =
+        prefs.edit().putString(KEY_APIHZ_CHANNEL, value).apply()
+
+    fun setChineseBqbEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_CHINESEBQB_ENABLED, value).apply()
+
+    fun setChineseBqbProxyPrefix(value: String) =
+        prefs.edit().putString(KEY_CHINESEBQB_PROXY, value.trim()).apply()
+
+    fun setCustomSourceEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_CUSTOM_SOURCE_ENABLED, value).apply()
+
+    fun setCustomSourceUrl(value: String) =
+        prefs.edit().putString(KEY_CUSTOM_SOURCE_URL, value.trim()).apply()
+
+    fun setCustomSourceJsonPath(value: String) =
+        prefs.edit().putString(KEY_CUSTOM_SOURCE_PATH, value.trim()).apply()
+
+    fun setExtraImageHosts(value: String) =
+        prefs.edit().putString(KEY_EXTRA_IMAGE_HOSTS, value.trim()).apply()
+
+    fun setAllowHttpForCustomHost(value: Boolean) =
+        prefs.edit().putBoolean(KEY_ALLOW_HTTP_CUSTOM, value).apply()
 
     fun setSwipeSymbolOverride(key: Char, symbol: String) {
         val updated = load().swipeSymbolMap.withOverride(key, symbol)
@@ -178,5 +240,14 @@ class ImePreferences(context: Context) {
         private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val EMOJI_SEP = "\u001F"
+        private const val KEY_APIHZ_ENABLED = "media_apihz_enabled"
+        private const val KEY_APIHZ_CHANNEL = "media_apihz_channel"
+        private const val KEY_CHINESEBQB_ENABLED = "media_chinesebqb_enabled"
+        private const val KEY_CHINESEBQB_PROXY = "media_chinesebqb_proxy"
+        private const val KEY_CUSTOM_SOURCE_ENABLED = "media_custom_enabled"
+        private const val KEY_CUSTOM_SOURCE_URL = "media_custom_url"
+        private const val KEY_CUSTOM_SOURCE_PATH = "media_custom_json_path"
+        private const val KEY_EXTRA_IMAGE_HOSTS = "media_extra_hosts"
+        private const val KEY_ALLOW_HTTP_CUSTOM = "media_allow_http_custom"
     }
 }
