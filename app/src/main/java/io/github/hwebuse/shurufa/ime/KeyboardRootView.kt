@@ -1,0 +1,250 @@
+package io.github.hwebuse.shurufa.ime
+
+import android.content.Context
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import io.github.hwebuse.shurufa.config.ImeConfig
+import io.github.hwebuse.shurufa.config.KeyboardPalette
+import io.github.hwebuse.shurufa.config.OneHandMode
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * 键盘根容器：
+ * - 统一承载工具条、26 键主键盘、专用数字键盘、窗口内气泡浮层
+ * - 适配 MIUI 14 / HyperOS 全面屏手势区（WindowInsets + 额外抬高 0~48dp）
+ * - 支持单手贴边模式（左/右 82% 宽度 + 侧边一键换边/还原按钮）
+ */
+class KeyboardRootView(context: Context) : FrameLayout(context) {
+
+    interface SideControlListener {
+        fun onFlipOneHandSide()
+        fun onExitOneHandMode()
+    }
+
+    var sideControlListener: SideControlListener? = null
+
+    val toolbarView = ToolbarView(context)
+    val qwertyView = QwertyKeyboardView(context)
+    val numericView = NumericKeyboardView(context)
+    val popupOverlay = KeyPopupOverlayView(context)
+
+    private val density = resources.displayMetrics.density
+    private val keyboardPanel = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
+    private val bodyRow = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        clipChildren = false
+        clipToPadding = false
+    }
+    private val sideRail = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+    }
+    private val flipSideBtn = TextView(context).apply {
+        text = "⇆"
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        typeface = Typeface.DEFAULT_BOLD
+        contentDescription = "切换单手方向"
+    }
+    private val exitOneHandBtn = TextView(context).apply {
+        text = "⤢"
+        gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+        typeface = Typeface.DEFAULT_BOLD
+        contentDescription = "退出单手模式"
+    }
+    private val bottomSpacer = View(context)
+
+    private var palette: KeyboardPalette = KeyboardPalette.fromContext(context)
+    private var config: ImeConfig = ImeConfig()
+    private var systemBottomInsetPx = 0
+    private var systemLeftInsetPx = 0
+    private var systemRightInsetPx = 0
+    private var isLandscape = false
+
+    init {
+        clipChildren = false
+        clipToPadding = false
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+
+        keyboardPanel.addView(
+            qwertyView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        numericView.visibility = View.GONE
+        keyboardPanel.addView(
+            numericView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+
+        val sideBtnLp = LinearLayout.LayoutParams(
+            LayoutParams.MATCH_PARENT,
+            (56f * density).roundToInt()
+        ).apply {
+            topMargin = (8f * density).roundToInt()
+            bottomMargin = (8f * density).roundToInt()
+        }
+        sideRail.addView(exitOneHandBtn, sideBtnLp)
+        sideRail.addView(flipSideBtn, LinearLayout.LayoutParams(sideBtnLp))
+
+        flipSideBtn.setOnClickListener { sideControlListener?.onFlipOneHandSide() }
+        exitOneHandBtn.setOnClickListener { sideControlListener?.onExitOneHandMode() }
+
+        bodyRow.addView(
+            sideRail,
+            LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0f)
+        )
+        bodyRow.addView(
+            keyboardPanel,
+            LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+
+        val mainColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        mainColumn.addView(
+            toolbarView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        mainColumn.addView(
+            bodyRow,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        mainColumn.addView(
+            bottomSpacer,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0)
+        )
+
+        addView(
+            mainColumn,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        addView(
+            popupOverlay,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            systemBottomInsetPx = max(nav.bottom, cutout.bottom)
+            systemLeftInsetPx = cutout.left
+            systemRightInsetPx = cutout.right
+            applyInsetsAndPadding()
+            insets
+        }
+
+        applyPalette(palette)
+    }
+
+    fun applyPalette(palette: KeyboardPalette) {
+        this.palette = palette
+        setBackgroundColor(palette.keyboardBg)
+        toolbarView.applyPalette(palette)
+        qwertyView.applyPalette(palette)
+        numericView.applyPalette(palette)
+        popupOverlay.applyPalette(palette)
+        flipSideBtn.setTextColor(palette.keyText)
+        exitOneHandBtn.setTextColor(palette.keyText)
+        sideRail.setBackgroundColor(palette.toolbarBg)
+        bottomSpacer.setBackgroundColor(palette.keyboardBg)
+    }
+
+    fun applyLayoutConfig(config: ImeConfig, isLandscape: Boolean) {
+        this.config = config
+        this.isLandscape = isLandscape
+        applyOneHandLayout()
+        applyInsetsAndPadding()
+    }
+
+    fun showLayout(mode: InputFieldClassifier.LayoutMode) {
+        popupOverlay.hide()
+        when (mode) {
+            InputFieldClassifier.LayoutMode.QWERTY -> {
+                qwertyView.visibility = View.VISIBLE
+                numericView.visibility = View.GONE
+            }
+            InputFieldClassifier.LayoutMode.NUMERIC -> {
+                qwertyView.cancelActiveTouches()
+                qwertyView.visibility = View.GONE
+                numericView.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    fun showKeyPopup(sourceView: View, centerXInSource: Float, topYInSource: Float, label: String, accent: Boolean) {
+        val overlayLoc = IntArray(2)
+        val sourceLoc = IntArray(2)
+        popupOverlay.getLocationInWindow(overlayLoc)
+        sourceView.getLocationInWindow(sourceLoc)
+        val cx = sourceLoc[0] - overlayLoc[0] + centerXInSource
+        val topY = sourceLoc[1] - overlayLoc[1] + topYInSource
+        popupOverlay.show(cx, topY, label, accent)
+    }
+
+    private fun applyOneHandLayout() {
+        val mode = if (isLandscape) OneHandMode.OFF else config.oneHandMode
+        bodyRow.removeAllViews()
+        when (mode) {
+            OneHandMode.OFF -> {
+                sideRail.visibility = View.GONE
+                bodyRow.addView(
+                    keyboardPanel,
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                )
+            }
+            OneHandMode.LEFT -> {
+                sideRail.visibility = View.VISIBLE
+                bodyRow.addView(
+                    keyboardPanel,
+                    LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.82f)
+                )
+                bodyRow.addView(
+                    sideRail,
+                    LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.18f)
+                )
+            }
+            OneHandMode.RIGHT -> {
+                sideRail.visibility = View.VISIBLE
+                bodyRow.addView(
+                    sideRail,
+                    LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.18f)
+                )
+                bodyRow.addView(
+                    keyboardPanel,
+                    LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.82f)
+                )
+            }
+        }
+    }
+
+    private fun applyInsetsAndPadding() {
+        val extraPx = if (isLandscape) 0 else (config.bottomPaddingExtraDp * density).roundToInt()
+        val targetBottom = systemBottomInsetPx + extraPx
+        val lp = bottomSpacer.layoutParams
+        if (lp.height != targetBottom) {
+            lp.height = targetBottom
+            bottomSpacer.layoutParams = lp
+        }
+        setPadding(systemLeftInsetPx, 0, systemRightInsetPx, 0)
+    }
+}

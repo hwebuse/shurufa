@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Shurufa</string>
+    <string name="ime_service_label">Shurufa 输入法</string>
+    <string name="subtype_zh_cn">简体中文（五拼）</string>
+</resources>

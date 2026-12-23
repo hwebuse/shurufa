@@ -1,0 +1,115 @@
+package io.github.hwebuse.shurufa.config
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.hwebuse.shurufa.ime.SwipeSymbolMap
+
+enum class OneHandMode(val value: Int, val label: String) {
+    OFF(0, "关闭"),
+    LEFT(1, "靠左"),
+    RIGHT(2, "靠右");
+
+    companion object {
+        fun fromValue(value: Int): OneHandMode =
+            entries.firstOrNull { it.value == value } ?: OFF
+    }
+}
+
+data class ImeConfig(
+    val heightScalePercent: Int = 100,
+    val bottomPaddingExtraDp: Int = 8,
+    val hapticEnabled: Boolean = true,
+    val hapticDurationMs: Int = 12,
+    val swipeUpThresholdDp: Int = 22,
+    val showSwipeHints: Boolean = true,
+    val showKeyPopup: Boolean = true,
+    val oneHandMode: OneHandMode = OneHandMode.OFF,
+    val chineseMode: Boolean = true,
+    val traditionalMode: Boolean = false,
+    val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default()
+)
+
+/**
+ * 本地偏好设置管理（阶段 1 仅含键盘外观、手势与 MIUI 适配参数，无任何敏感信息）。
+ */
+class ImePreferences(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun load(): ImeConfig = ImeConfig(
+        heightScalePercent = prefs.getInt(KEY_HEIGHT_SCALE, 100).coerceIn(80, 130),
+        bottomPaddingExtraDp = prefs.getInt(KEY_BOTTOM_EXTRA_DP, 8).coerceIn(0, 48),
+        hapticEnabled = prefs.getBoolean(KEY_HAPTIC_ENABLED, true),
+        hapticDurationMs = prefs.getInt(KEY_HAPTIC_MS, 12).coerceIn(5, 30),
+        swipeUpThresholdDp = prefs.getInt(KEY_SWIPE_THRESHOLD_DP, 22).coerceIn(14, 40),
+        showSwipeHints = prefs.getBoolean(KEY_SHOW_SWIPE_HINTS, true),
+        showKeyPopup = prefs.getBoolean(KEY_SHOW_KEY_POPUP, true),
+        oneHandMode = OneHandMode.fromValue(prefs.getInt(KEY_ONE_HAND_MODE, OneHandMode.OFF.value)),
+        chineseMode = prefs.getBoolean(KEY_CHINESE_MODE, true),
+        traditionalMode = prefs.getBoolean(KEY_TRADITIONAL_MODE, false),
+        swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null))
+    )
+
+    fun setHeightScalePercent(value: Int) =
+        prefs.edit().putInt(KEY_HEIGHT_SCALE, value.coerceIn(80, 130)).apply()
+
+    fun setBottomPaddingExtraDp(value: Int) =
+        prefs.edit().putInt(KEY_BOTTOM_EXTRA_DP, value.coerceIn(0, 48)).apply()
+
+    fun setHapticEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_HAPTIC_ENABLED, value).apply()
+
+    fun setHapticDurationMs(value: Int) =
+        prefs.edit().putInt(KEY_HAPTIC_MS, value.coerceIn(5, 30)).apply()
+
+    fun setSwipeUpThresholdDp(value: Int) =
+        prefs.edit().putInt(KEY_SWIPE_THRESHOLD_DP, value.coerceIn(14, 40)).apply()
+
+    fun setShowSwipeHints(value: Boolean) =
+        prefs.edit().putBoolean(KEY_SHOW_SWIPE_HINTS, value).apply()
+
+    fun setShowKeyPopup(value: Boolean) =
+        prefs.edit().putBoolean(KEY_SHOW_KEY_POPUP, value).apply()
+
+    fun setOneHandMode(mode: OneHandMode) =
+        prefs.edit().putInt(KEY_ONE_HAND_MODE, mode.value).apply()
+
+    fun setChineseMode(value: Boolean) =
+        prefs.edit().putBoolean(KEY_CHINESE_MODE, value).apply()
+
+    fun setTraditionalMode(value: Boolean) =
+        prefs.edit().putBoolean(KEY_TRADITIONAL_MODE, value).apply()
+
+    fun setSwipeSymbolOverride(key: Char, symbol: String) {
+        val updated = load().swipeSymbolMap.withOverride(key, symbol)
+        prefs.edit().putString(KEY_SWIPE_OVERRIDES, updated.serializeOverrides()).apply()
+    }
+
+    fun resetSwipeSymbols() {
+        prefs.edit().remove(KEY_SWIPE_OVERRIDES).apply()
+    }
+
+    fun registerListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: SharedPreferences.OnSharedPreferenceChangeListener) {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    companion object {
+        private const val PREFS_NAME = "shurufa_prefs"
+        private const val KEY_HEIGHT_SCALE = "height_scale_percent"
+        private const val KEY_BOTTOM_EXTRA_DP = "bottom_padding_extra_dp"
+        private const val KEY_HAPTIC_ENABLED = "haptic_enabled"
+        private const val KEY_HAPTIC_MS = "haptic_duration_ms"
+        private const val KEY_SWIPE_THRESHOLD_DP = "swipe_up_threshold_dp"
+        private const val KEY_SHOW_SWIPE_HINTS = "show_swipe_hints"
+        private const val KEY_SHOW_KEY_POPUP = "show_key_popup"
+        private const val KEY_ONE_HAND_MODE = "one_hand_mode"
+        private const val KEY_CHINESE_MODE = "chinese_mode"
+        private const val KEY_TRADITIONAL_MODE = "traditional_mode"
+        private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"
+    }
+}

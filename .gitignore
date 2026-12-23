@@ -1,0 +1,73 @@
+# ============================================================
+# Shurufa - Git Ignore Rules
+# 严禁将签名密钥、密码、Token、API Key 提交进公有源码仓库
+# ============================================================
+
+# Keystore & signing secrets (CRITICAL)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+keystore.properties
+signing.properties
+keystore_backup.txt
+shurufa_private_keys/
+secrets.*
+*.secret
+.env
+.env.*
+
+# Local machine & SDK configuration
+local.properties
+
+# Gradle & build outputs
+.gradle/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+out/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+.navigation/
+.kotlin/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Python cache & virtual environments (scripts/build_dict.py)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Raw downloaded dict sources (keep generated assets tracked!)
+scripts/raw_dicts/
+scripts/tmp/

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimal rounded keycap frame -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M27,34 C27,30.13 30.13,27 34,27 L74,27 C77.87,27 81,30.13 81,34 L81,68 C81,71.87 77.87,75 74,75 L34,75 C30.13,75 27,71.87 27,68 Z" />
+    <!-- Top keycap inner face (subtle bevel) -->
+    <path
+        android:fillColor="#F0F5FF"
+        android:pathData="M31,35 C31,32.79 32.79,31 35,31 L73,31 C75.21,31 77,32.79 77,35 L77,63 C77,65.21 75.21,67 73,67 L35,67 C32.79,67 31,65.21 31,63 Z" />
+    <!-- Stylized "S" / key matrix dots representing keyboard -->
+    <path
+        android:fillColor="#2F6BFF"
+        android:pathData="M38,40 h6 v6 h-6 z M47,40 h6 v6 h-6 z M56,40 h6 v6 h-6 z M65,40 h5 v6 h-5 z M41,49 h6 v6 h-6 z M50,49 h6 v6 h-6 z M59,49 h6 v6 h-6 z M41,58 h26 v5 h-26 z" />
+</vector>
