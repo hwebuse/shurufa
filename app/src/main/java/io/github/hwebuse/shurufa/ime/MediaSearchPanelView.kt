@@ -335,8 +335,9 @@ class MediaSearchPanelView(context: Context) : LinearLayout(context) {
                         true
                     }
                 }
+                val previewUrl = if (item.isGifHint) item.url else (item.thumbUrl ?: item.url)
                 val req = ImageRequest.Builder(context)
-                    .data(item.thumbUrl ?: item.url)
+                    .data(previewUrl)
                     .size(240, 240)
                     .target(iv)
                     .build()

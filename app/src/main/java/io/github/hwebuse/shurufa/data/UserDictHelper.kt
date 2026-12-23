@@ -182,6 +182,42 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
         return out
     }
 
+    fun listActiveCustomPhrases(): List<CustomPhraseRecord> {
+        val out = ArrayList<CustomPhraseRecord>()
+        readableDatabase.rawQuery(
+            "SELECT abbr, content, updated_ts, deleted FROM custom_phrases WHERE deleted = 0 ORDER BY abbr ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(CustomPhraseRecord(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) != 0))
+            }
+        }
+        return out
+    }
+
+    fun upsertCustomPhrase(abbr: String, content: String, nowMs: Long = System.currentTimeMillis()) {
+        val cleanAbbr = abbr.trim().lowercase()
+        val cleanContent = content.trim()
+        if (cleanAbbr.isEmpty() || cleanContent.isEmpty()) return
+        val cv = ContentValues().apply {
+            put("abbr", cleanAbbr)
+            put("content", cleanContent)
+            put("updated_ts", nowMs)
+            put("deleted", 0)
+        }
+        writableDatabase.insertWithOnConflict("custom_phrases", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun deleteCustomPhrase(abbr: String, nowMs: Long = System.currentTimeMillis()) {
+        val cleanAbbr = abbr.trim().lowercase()
+        if (cleanAbbr.isEmpty()) return
+        val cv = ContentValues().apply {
+            put("updated_ts", nowMs)
+            put("deleted", 1)
+        }
+        writableDatabase.update("custom_phrases", cv, "abbr = ?", arrayOf(cleanAbbr))
+    }
+
     fun countActiveEntries(): Int {
         readableDatabase.rawQuery(
             "SELECT COUNT(*) FROM user_freq WHERE deleted = 0",

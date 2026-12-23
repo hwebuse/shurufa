@@ -195,6 +195,11 @@ private fun SettingsScreen(
     var mediaCacheText by remember { mutableStateOf("计算中…") }
     var dictSummary by remember { mutableStateOf("正在读取本地词库信息…") }
     var userEntryCount by remember { mutableIntStateOf(0) }
+    var customPhrases by remember { mutableStateOf<List<UserDictHelper.CustomPhraseRecord>>(emptyList()) }
+    var showCustomPhrasesDialog by remember { mutableStateOf(false) }
+    var newPhraseAbbr by remember { mutableStateOf("") }
+    var newPhraseContent by remember { mutableStateOf("") }
+    var phraseError by remember { mutableStateOf("") }
     var normalTestText by remember { mutableStateOf("") }
     var passwordTestText by remember { mutableStateOf("") }
     var numberTestText by remember { mutableStateOf("") }
@@ -223,6 +228,7 @@ private fun SettingsScreen(
             val user = UserDictHelper(context)
             val meta = base.readMetaSummary()
             val count = user.countActiveEntries()
+            val phrases = user.listActiveCustomPhrases()
             base.close()
             user.close()
             val wubi = meta["wubi_count"] ?: "-"
@@ -230,11 +236,13 @@ private fun SettingsScreen(
             val rev = meta["reverse_count"] ?: "-"
             val cacheBytes = ShurufaHttpClient.getMediaCacheBytes(context)
             val cacheMb = String.format(Locale.US, "%.2f MB / 50.00 MB", cacheBytes / (1024.0 * 1024.0))
-            Triple("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, cacheMb)
-        }.let { (summary, count, cacheMb) ->
-            dictSummary = summary
-            userEntryCount = count
-            mediaCacheText = cacheMb
+            arrayOf("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, cacheMb, phrases)
+        }.let { arr ->
+            dictSummary = arr[0] as String
+            userEntryCount = arr[1] as Int
+            mediaCacheText = arr[2] as String
+            @Suppress("UNCHECKED_CAST")
+            customPhrases = arr[3] as List<UserDictHelper.CustomPhraseRecord>
         }
     }
 
@@ -354,7 +362,22 @@ private fun SettingsScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(dictSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("用户调频 / 自造词：$userEntryCount 条（底层统一按简体累计）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("用户调频 / 自造词：$userEntryCount 条 · 自定义短语：${customPhrases.size} 条（底层统一按简体累计）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "造词方式：① 自动造词：连续选词输入 2~6 个汉字会自动记忆五笔/全拼编码；② 手动造词：点击下方添加「编码 → 内容」置顶短语（支持同步）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        phraseError = ""
+                        showCustomPhrasesDialog = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("管理自定义短语（手动造词）")
+                }
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(
                     onClick = { showClearUserDictDialog = true },
@@ -873,6 +896,118 @@ private fun SettingsScreen(
             onSave = { newSymbol ->
                 onConfigUpdate { prefs.setSwipeSymbolOverride(key, newSymbol) }
                 editingKey = null
+            }
+        )
+    }
+
+    if (showCustomPhrasesDialog) {
+        AlertDialog(
+            onDismissRequest = { showCustomPhrasesDialog = false },
+            title = { Text("自定义短语（手动造词）") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "输入纯小写字母编码与对应内容；打字输入该编码时会置顶显示（如 yx → 邮箱，dz → 地址）。同编码覆盖更新。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = newPhraseAbbr,
+                        onValueChange = { v ->
+                            newPhraseAbbr = v.lowercase().filter { it in 'a'..'z' }.take(16)
+                            phraseError = ""
+                        },
+                        label = { Text("触发编码（仅小写字母 a-z）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = newPhraseContent,
+                        onValueChange = { v ->
+                            newPhraseContent = v
+                            phraseError = ""
+                        },
+                        label = { Text("上屏内容（任意词句）") },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (phraseError.isNotEmpty()) {
+                        Text(phraseError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Button(
+                        onClick = {
+                            val abbr = newPhraseAbbr.trim().lowercase()
+                            val content = newPhraseContent.trim()
+                            if (abbr.isEmpty() || content.isEmpty()) {
+                                phraseError = "请同时填写编码和内容"
+                                return@Button
+                            }
+                            scope.launch {
+                                val updated = withContext(Dispatchers.IO) {
+                                    val user = UserDictHelper(context)
+                                    user.upsertCustomPhrase(abbr, content)
+                                    val list = user.listActiveCustomPhrases()
+                                    user.close()
+                                    list
+                                }
+                                customPhrases = updated
+                                newPhraseAbbr = ""
+                                newPhraseContent = ""
+                                phraseError = ""
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("添加 / 更新短语")
+                    }
+                    HorizontalDivider()
+                    if (customPhrases.isEmpty()) {
+                        Text(
+                            "暂无自定义短语",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        customPhrases.forEach { rec ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(rec.abbr, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(rec.content, style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        val updated = withContext(Dispatchers.IO) {
+                                            val user = UserDictHelper(context)
+                                            user.deleteCustomPhrase(rec.abbr)
+                                            val list = user.listActiveCustomPhrases()
+                                            user.close()
+                                            list
+                                        }
+                                        customPhrases = updated
+                                    }
+                                }) {
+                                    Text("删除")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCustomPhrasesDialog = false }) {
+                    Text("完成")
+                }
             }
         )
     }
