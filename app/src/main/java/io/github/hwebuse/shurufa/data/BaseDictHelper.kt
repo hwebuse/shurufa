@@ -185,6 +185,36 @@ class BaseDictHelper(private val context: Context) {
         }
     }
 
+    /**
+     * 离线下一词联想：检索 pinyin 词库中以 prevWord 开头的常用多字词，截取其后缀。
+     */
+    fun queryNextWordCandidates(prevWord: String, limit: Int = 24): List<Pair<String, Long>> {
+        if (prevWord.isEmpty() || prevWord.length > 4) return emptyList()
+        val database = ensureOpen() ?: return emptyList()
+        val last = prevWord.last()
+        if (last.code >= 0xFFFF) return emptyList()
+        val upper = prevWord.dropLast(1) + (last + 1)
+        val bestBySuffix = LinkedHashMap<String, Long>()
+        database.rawQuery(
+            "SELECT word, weight FROM pinyin WHERE word > ? AND word < ? ORDER BY weight DESC LIMIT ?",
+            arrayOf(prevWord, upper, (limit * 2).toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val full = c.getString(0)
+                val wt = c.getLong(1)
+                val suffix = full.removePrefix(prevWord)
+                if (suffix.length in 1..2) {
+                    val prev = bestBySuffix[suffix]
+                    if (prev == null || wt > prev) {
+                        bestBySuffix[suffix] = wt
+                    }
+                    if (bestBySuffix.size >= limit) break
+                }
+            }
+        }
+        return bestBySuffix.entries.map { it.key to it.value }
+    }
+
     fun lookupWubiHint(word: String): String? {
         val database = ensureOpen() ?: return null
         database.rawQuery(

@@ -195,6 +195,7 @@ private fun SettingsScreen(
     var mediaCacheText by remember { mutableStateOf("计算中…") }
     var dictSummary by remember { mutableStateOf("正在读取本地词库信息…") }
     var userEntryCount by remember { mutableIntStateOf(0) }
+    var nextWordCount by remember { mutableIntStateOf(0) }
     var customPhrases by remember { mutableStateOf<List<UserDictHelper.CustomPhraseRecord>>(emptyList()) }
     var showCustomPhrasesDialog by remember { mutableStateOf(false) }
     var newPhraseAbbr by remember { mutableStateOf("") }
@@ -228,6 +229,7 @@ private fun SettingsScreen(
             val user = UserDictHelper(context)
             val meta = base.readMetaSummary()
             val count = user.countActiveEntries()
+            val nwCount = user.countNextWordEntries()
             val phrases = user.listActiveCustomPhrases()
             base.close()
             user.close()
@@ -236,13 +238,14 @@ private fun SettingsScreen(
             val rev = meta["reverse_count"] ?: "-"
             val cacheBytes = ShurufaHttpClient.getMediaCacheBytes(context)
             val cacheMb = String.format(Locale.US, "%.2f MB / 50.00 MB", cacheBytes / (1024.0 * 1024.0))
-            arrayOf("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, cacheMb, phrases)
+            arrayOf("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, cacheMb, phrases, nwCount)
         }.let { arr ->
             dictSummary = arr[0] as String
             userEntryCount = arr[1] as Int
             mediaCacheText = arr[2] as String
             @Suppress("UNCHECKED_CAST")
             customPhrases = arr[3] as List<UserDictHelper.CustomPhraseRecord>
+            nextWordCount = arr[4] as Int
         }
     }
 
@@ -360,9 +363,15 @@ private fun SettingsScreen(
                     checked = config.showWubiReverseHint,
                     onCheckedChange = { onConfigUpdate { prefs.setShowWubiReverseHint(it) } }
                 )
+                SwitchRow(
+                    title = "上屏后显示下一词联想（离线学习排序）",
+                    subtitle = "打完字后推荐后续词，按本地使用次数动态重排（密码框禁用）",
+                    checked = config.nextWordPredictionEnabled,
+                    onCheckedChange = { onConfigUpdate { prefs.setNextWordPredictionEnabled(it) } }
+                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text(dictSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("用户调频 / 自造词：$userEntryCount 条 · 自定义短语：${customPhrases.size} 条（底层统一按简体累计）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("用户调频 / 自造词：$userEntryCount 条 · 联想学习：$nextWordCount 条 · 自定义短语：${customPhrases.size} 条", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     "造词方式：① 自动造词：连续选词输入 2~6 个汉字会自动记忆五笔/全拼编码；② 手动造词：点击下方添加「编码 → 内容」置顶短语（支持同步）。",
                     style = MaterialTheme.typography.bodySmall,
@@ -1027,6 +1036,7 @@ private fun SettingsScreen(
                             user.close()
                         }
                         userEntryCount = 0
+                        nextWordCount = 0
                     }
                 }) {
                     Text("确认清空")

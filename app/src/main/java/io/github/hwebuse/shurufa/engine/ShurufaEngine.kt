@@ -145,18 +145,20 @@ class ShurufaEngine(context: Context) {
                         wubiExactCount++
                     }
                 }
-                // 编码未满 4 码时补充少量五笔前缀预测
-                if (rawCode.length in 2..3 && exactRows.size < 12) {
-                    val prefixRows = baseDict.queryWubiPrefix(rawCode, 16)
+                // 2~3 码时补充五笔前缀补全候选，并以 wubiSuffix 展示剩余编码（如 wq -> 父u / 爷b / 你们wu）
+                if (rawCode.length in 2..3) {
+                    val prefixRows = baseDict.queryWubiPrefix(rawCode, 18)
                     for (r in prefixRows) {
                         if (r.word in seenWubi) continue
+                        val suffix = r.code.removePrefix(rawCode).takeIf { it.isNotEmpty() }
                         collected.add(
                             Candidate(
                                 word = r.word,
                                 displayWord = formatDisplay(r.word, options.traditionalMode),
                                 code = r.code,
                                 matchedMode = "wubi",
-                                wubiHint = r.code,
+                                wubiHint = null,
+                                wubiSuffix = suffix,
                                 baseWeight = r.weight,
                                 source = CandidateSource.WUBI_PREFIX
                             )
@@ -333,6 +335,31 @@ class ShurufaEngine(context: Context) {
     fun recordSelection(candidate: Candidate) {
         // 底层词频始终按简体统一累计
         userDict.recordCommit(candidate.matchedMode, candidate.code, candidate.word)
+    }
+
+    /**
+     * 记录「上一词 → 下一词」二元搭配频次（简体统一存储，密码框严禁调用）。
+     */
+    fun recordNextWord(prevSimplified: String, nextSimplified: String) {
+        if (prevSimplified.isEmpty() || nextSimplified.isEmpty()) return
+        if (prevSimplified.any { it.code !in 0x3400..0x9FFF } || nextSimplified.any { it.code !in 0x3400..0x9FFF }) return
+        userDict.recordNextWord(prevSimplified, nextSimplified)
+    }
+
+    /**
+     * 上屏后离线下一词联想（融合本地二元学习 + 基础词库前缀续词 + 高频起手词兜底）。
+     */
+    fun predictNextWords(prevSimplified: String, traditionalMode: Boolean, limit: Int = 14): List<PredictionItem> {
+        if (prevSimplified.isEmpty() || prevSimplified.any { it.code !in 0x3400..0x9FFF }) return emptyList()
+        val dictFollowups = baseDict.queryNextWordCandidates(prevSimplified, 24)
+        val userBigrams = userDict.queryNextWords(prevSimplified, 20)
+        val merged = NextWordPredictor.rank(
+            prevWord = prevSimplified,
+            dictFollowups = dictFollowups,
+            userBigrams = userBigrams,
+            maxResults = limit
+        )
+        return merged.map { w -> PredictionItem(w, formatDisplay(w, traditionalMode)) }
     }
 
     /**

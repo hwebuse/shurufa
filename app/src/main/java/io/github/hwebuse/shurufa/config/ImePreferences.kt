@@ -35,6 +35,7 @@ data class ImeConfig(
     val autoCommit4Code: Boolean = true,
     val pushCommit5Code: Boolean = true,
     val showWubiReverseHint: Boolean = true,
+    val nextWordPredictionEnabled: Boolean = true,
     val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default(),
     // 阶段 4 图源配置（非敏感参数；API Key/ID 存 SecurePrefsStore）
     val apihzEnabled: Boolean = false,
@@ -98,6 +99,7 @@ class ImePreferences(context: Context) {
         autoCommit4Code = prefs.getBoolean(KEY_AUTO_COMMIT_4, true),
         pushCommit5Code = prefs.getBoolean(KEY_PUSH_COMMIT_5, true),
         showWubiReverseHint = prefs.getBoolean(KEY_SHOW_WUBI_HINT, true),
+        nextWordPredictionEnabled = prefs.getBoolean(KEY_NEXT_WORD_PRED, true),
         swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null)),
         apihzEnabled = prefs.getBoolean(KEY_APIHZ_ENABLED, false),
         apihzChannel = prefs.getString(KEY_APIHZ_CHANNEL, "official") ?: "official",
@@ -157,6 +159,17 @@ class ImePreferences(context: Context) {
 
     fun setShowWubiReverseHint(value: Boolean) =
         prefs.edit().putBoolean(KEY_SHOW_WUBI_HINT, value).apply()
+
+    fun setNextWordPredictionEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_NEXT_WORD_PRED, value).apply()
+
+    fun setSwipeSymbolOverridesRaw(serialized: String?) {
+        if (serialized.isNullOrBlank()) {
+            prefs.edit().remove(KEY_SWIPE_OVERRIDES).apply()
+        } else {
+            prefs.edit().putString(KEY_SWIPE_OVERRIDES, serialized).apply()
+        }
+    }
 
     fun setApihzEnabled(value: Boolean) =
         prefs.edit().putBoolean(KEY_APIHZ_ENABLED, value).apply()
@@ -237,6 +250,7 @@ class ImePreferences(context: Context) {
         private const val KEY_AUTO_COMMIT_4 = "auto_commit_4_code"
         private const val KEY_PUSH_COMMIT_5 = "push_commit_5_code"
         private const val KEY_SHOW_WUBI_HINT = "show_wubi_reverse_hint"
+        private const val KEY_NEXT_WORD_PRED = "next_word_prediction_enabled"
         private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"
         private const val KEY_RECENT_EMOJIS = "recent_emojis"
         private const val EMOJI_SEP = "\u001F"

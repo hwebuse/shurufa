@@ -155,7 +155,9 @@ class CandidatePanelView(context: Context) : View(context) {
                 canvas.drawCircle(rect.left + 8f * density, rect.top + 8f * density, 2.5f * density, pinPaint)
             }
 
-            val showHint = config.showWubiReverseHint && !cell.candidate.wubiHint.isNullOrEmpty()
+            val suffix = cell.candidate.wubiSuffix
+            val hasSuffix = !suffix.isNullOrEmpty()
+            val showHint = !hasSuffix && config.showWubiReverseHint && !cell.candidate.wubiHint.isNullOrEmpty()
             textPaint.color = palette.keyText
             textPaint.textSize = when {
                 cell.candidate.displayWord.length >= 5 -> 13f * density
@@ -164,7 +166,26 @@ class CandidatePanelView(context: Context) : View(context) {
             val fm = textPaint.fontMetrics
             val cy = if (showHint) rect.centerY() - 5f * density else rect.centerY()
             val baseline = cy - (fm.ascent + fm.descent) / 2f
-            canvas.drawText(cell.candidate.displayWord, rect.centerX(), baseline, textPaint)
+
+            if (hasSuffix) {
+                val wordW = textPaint.measureText(cell.candidate.displayWord)
+                hintPaint.color = palette.hintText
+                hintPaint.textSize = 11f * density
+                val sufW = hintPaint.measureText(suffix!!)
+                val totalW = wordW + 1.5f * density + sufW
+                val startX = rect.centerX() - totalW / 2f
+                val oldAlign = textPaint.textAlign
+                textPaint.textAlign = Paint.Align.LEFT
+                canvas.drawText(cell.candidate.displayWord, startX, baseline, textPaint)
+                textPaint.textAlign = oldAlign
+
+                val oldHintAlign = hintPaint.textAlign
+                hintPaint.textAlign = Paint.Align.LEFT
+                canvas.drawText(suffix, startX + wordW + 1.5f * density, baseline, hintPaint)
+                hintPaint.textAlign = oldHintAlign
+            } else {
+                canvas.drawText(cell.candidate.displayWord, rect.centerX(), baseline, textPaint)
+            }
 
             if (showHint) {
                 hintPaint.color = palette.hintText

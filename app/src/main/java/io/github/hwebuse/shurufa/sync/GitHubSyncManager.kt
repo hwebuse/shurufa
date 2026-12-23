@@ -297,6 +297,7 @@ class GitHubSyncManager(
             .put("autoCommit4", c.autoCommit4Code)
             .put("pushCommit5", c.pushCommit5Code)
             .put("showWubiHint", c.showWubiReverseHint)
+            .put("nextWordPred", c.nextWordPredictionEnabled)
             .put("swipeOverrides", c.swipeSymbolMap.serializeOverrides())
             .toString()
     }
@@ -317,6 +318,8 @@ class GitHubSyncManager(
         if (o.has("autoCommit4")) prefs.setAutoCommit4Code(o.getBoolean("autoCommit4"))
         if (o.has("pushCommit5")) prefs.setPushCommit5Code(o.getBoolean("pushCommit5"))
         if (o.has("showWubiHint")) prefs.setShowWubiReverseHint(o.getBoolean("showWubiHint"))
+        if (o.has("nextWordPred")) prefs.setNextWordPredictionEnabled(o.getBoolean("nextWordPred"))
+        if (o.has("swipeOverrides")) prefs.setSwipeSymbolOverridesRaw(o.getString("swipeOverrides"))
     }
 
     private fun encodeFavoriteStickers(list: List<FavoriteSticker>): String {

@@ -23,6 +23,7 @@ import io.github.hwebuse.shurufa.data.ClipboardFilter
 import io.github.hwebuse.shurufa.data.FavoriteStickersDbHelper
 import io.github.hwebuse.shurufa.engine.Candidate
 import io.github.hwebuse.shurufa.engine.InputMode
+import io.github.hwebuse.shurufa.engine.PredictionItem
 import io.github.hwebuse.shurufa.engine.ShurufaEngine
 import io.github.hwebuse.shurufa.media.ApihzMediaProvider
 import io.github.hwebuse.shurufa.media.ChineseBqbProvider
@@ -68,6 +69,7 @@ class ShurufaInputMethodService :
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val engineExecutor = Executors.newSingleThreadExecutor()
     private val queryGeneration = AtomicLong(0L)
+    private val predictionGeneration = AtomicLong(0L)
 
     private var config: ImeConfig = ImeConfig()
     private var fieldProfile: InputFieldClassifier.FieldProfile = InputFieldClassifier.classify(null)
@@ -85,6 +87,11 @@ class ShurufaInputMethodService :
     private val composingBuffer = StringBuilder()
     private var displayComposing: String = ""
     private var currentCandidates: List<Candidate> = emptyList()
+
+    // 上屏后下一词联想瞬态（密码框熔断期间严禁使用或写入）
+    private var currentPredictions: List<PredictionItem> = emptyList()
+    private var lastCommittedWord: String = ""
+    private var lastCommittedTs: Long = 0L
 
     // 自造词连选缓冲（连续拼选 2~6 个汉字后写入 user_freq，密码框严禁写入）
     private val autoPhraseBuffer = StringBuilder()
@@ -189,6 +196,7 @@ class ShurufaInputMethodService :
         rootView?.stickerActionOverlay?.hide()
         searchInputActive = false
         clearComposing(refreshUi = false)
+        clearPredictions(resetPrevWord = true)
         clearUndoBuffer(refreshToolbar = false)
         resetAutoPhraseBuffer()
     }
@@ -281,6 +289,7 @@ class ShurufaInputMethodService :
         shiftState = QwertyKeyboardView.ShiftState.OFF
         searchInputActive = false
         clearComposing(refreshUi = false)
+        clearPredictions(resetPrevWord = true)
         clearUndoBuffer(refreshToolbar = false)
         resetAutoPhraseBuffer()
     }
@@ -316,6 +325,7 @@ class ShurufaInputMethodService :
             rawComposing = if (activeComposing) composingBuffer.toString() else "",
             displayComposing = if (activeComposing) displayComposing else "",
             candidates = if (activeComposing) currentCandidates else emptyList(),
+            predictions = if (!fieldProfile.isPassword && config.nextWordPredictionEnabled && !activeComposing) currentPredictions else emptyList(),
             showWubiHint = config.showWubiReverseHint,
             expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES,
             searchInputActive = searchInputActive && !fieldProfile.isPassword,
@@ -358,6 +368,7 @@ class ShurufaInputMethodService :
             rawComposing = if (activeComposing) composingBuffer.toString() else "",
             displayComposing = if (activeComposing) displayComposing else "",
             candidates = if (activeComposing) currentCandidates else emptyList(),
+            predictions = if (!fieldProfile.isPassword && config.nextWordPredictionEnabled && !activeComposing) currentPredictions else emptyList(),
             showWubiHint = config.showWubiReverseHint,
             expanded = currentPanel == KeyboardRootView.PanelMode.CANDIDATES,
             searchInputActive = searchInputActive && !fieldProfile.isPassword,
@@ -468,6 +479,15 @@ class ShurufaInputMethodService :
                 } else {
                     KeyboardRootView.PanelMode.CANDIDATES
                 }
+                refreshToolbarAndPanel()
+            }
+
+            override fun onPredictionSelected(item: PredictionItem) {
+                commitPrediction(item)
+            }
+
+            override fun onDismissPredictions() {
+                clearPredictions(resetPrevWord = false)
                 refreshToolbarAndPanel()
             }
 
@@ -764,7 +784,9 @@ class ShurufaInputMethodService :
                     refreshToolbarAndPanel()
                 } else {
                     resetAutoPhraseBuffer()
+                    clearPredictions(resetPrevWord = true)
                     deleteOneGrapheme(recordUndo = false)
+                    refreshToolbarAndPanel()
                 }
             }
 
@@ -789,7 +811,9 @@ class ShurufaInputMethodService :
 
             override fun onCursorMove(deltaSteps: Int) {
                 resetAutoPhraseBuffer()
+                clearPredictions(resetPrevWord = true)
                 moveCursor(deltaSteps)
+                refreshToolbarAndPanel()
             }
 
             override fun onSwitchToNumeric() {
@@ -815,6 +839,7 @@ class ShurufaInputMethodService :
                 }
                 if (composingBuffer.isNotEmpty()) commitRawComposing()
                 resetAutoPhraseBuffer()
+                clearPredictions(resetPrevWord = true)
                 prefs.setChineseMode(!config.chineseMode)
             }
 
@@ -969,12 +994,78 @@ class ShurufaInputMethodService :
         hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
 
         if (!fieldProfile.isPassword) {
+            val now = System.currentTimeMillis()
+            val prevWord = if (now - lastCommittedTs <= NEXT_WORD_TIMEOUT_MS) lastCommittedWord else ""
             serviceScope.launch {
                 engine.recordSelection(candidate)
+                if (prevWord.isNotEmpty()) {
+                    engine.recordNextWord(prevWord, candidate.word)
+                }
             }
             recordAutoPhraseChunk(candidate.word)
+            lastCommittedWord = candidate.word
+            lastCommittedTs = now
+            clearComposing(refreshUi = true)
+            if (config.nextWordPredictionEnabled) {
+                triggerNextWordPrediction(candidate.word)
+            } else {
+                clearPredictions(resetPrevWord = false)
+            }
+        } else {
+            clearComposing(refreshUi = true)
         }
-        clearComposing(refreshUi = true)
+    }
+
+    private fun commitPrediction(item: PredictionItem) {
+        if (fieldProfile.isPassword || searchInputActive) return
+        val ic = currentInputConnection ?: return
+        ic.commitText(item.display, 1)
+        hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
+
+        val now = System.currentTimeMillis()
+        val prevWord = if (now - lastCommittedTs <= NEXT_WORD_TIMEOUT_MS) lastCommittedWord else ""
+        serviceScope.launch {
+            if (prevWord.isNotEmpty()) {
+                engine.recordNextWord(prevWord, item.simplified)
+            }
+        }
+        recordAutoPhraseChunk(item.simplified)
+        lastCommittedWord = item.simplified
+        lastCommittedTs = now
+        if (config.nextWordPredictionEnabled) {
+            triggerNextWordPrediction(item.simplified)
+        } else {
+            clearPredictions(resetPrevWord = false)
+            refreshToolbarAndPanel()
+        }
+    }
+
+    private fun triggerNextWordPrediction(prevSimplified: String) {
+        if (fieldProfile.isPassword || !config.nextWordPredictionEnabled || !effectiveChineseMode()) {
+            clearPredictions(resetPrevWord = false)
+            return
+        }
+        val gen = predictionGeneration.incrementAndGet()
+        val trad = config.traditionalMode
+        engineExecutor.execute {
+            engine.warmUp()
+            val preds = engine.predictNextWords(prevSimplified, trad, limit = 14)
+            mainHandler.post {
+                if (gen != predictionGeneration.get()) return@post
+                if (fieldProfile.isPassword || composingBuffer.isNotEmpty() || searchInputActive) return@post
+                currentPredictions = preds
+                refreshToolbarAndPanel()
+            }
+        }
+    }
+
+    private fun clearPredictions(resetPrevWord: Boolean) {
+        predictionGeneration.incrementAndGet()
+        currentPredictions = emptyList()
+        if (resetPrevWord) {
+            lastCommittedWord = ""
+            lastCommittedTs = 0L
+        }
     }
 
     private fun commitRawComposing() {
@@ -1106,6 +1197,7 @@ class ShurufaInputMethodService :
             return
         }
         resetAutoPhraseBuffer()
+        clearPredictions(resetPrevWord = true)
         val ic = currentInputConnection ?: return
         if (fieldProfile.performsEditorAction) {
             val handled = ic.performEditorAction(fieldProfile.actionId)
@@ -1286,5 +1378,6 @@ class ShurufaInputMethodService :
     private companion object {
         const val UNDO_DISPLAY_MS = 3000L
         const val AUTO_PHRASE_TIMEOUT_MS = 8000L
+        const val NEXT_WORD_TIMEOUT_MS = 12_000L
     }
 }

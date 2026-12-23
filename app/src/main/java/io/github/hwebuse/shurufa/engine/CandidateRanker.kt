@@ -50,11 +50,13 @@ object CandidateRanker {
                 val mergedTs = maxOf(existing.lastUsedTs, item.lastUsedTs)
                 val mergedPinned = existing.pinned || item.pinned
                 val mergedHint = winner.wubiHint ?: other.wubiHint
+                val mergedSuffix = if (winner.source == CandidateSource.WUBI_PREFIX) winner.wubiSuffix else null
                 val updated = winner.copy(
                     userFreq = mergedFreq,
                     lastUsedTs = mergedTs,
                     pinned = mergedPinned,
-                    wubiHint = mergedHint
+                    wubiHint = mergedHint,
+                    wubiSuffix = mergedSuffix
                 )
                 merged[item.word] = updated.copy(finalScore = computeScore(updated, nowMs))
             }

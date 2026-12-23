@@ -38,6 +38,7 @@ data class Candidate(
     val code: String,
     val matchedMode: String, // "wubi" or "pinyin"
     val wubiHint: String? = null,
+    val wubiSuffix: String? = null,
     val baseWeight: Long = 0L,
     val userFreq: Int = 0,
     val lastUsedTs: Long = 0L,
@@ -45,6 +46,11 @@ data class Candidate(
     val finalScore: Double = 0.0,
     val source: CandidateSource = CandidateSource.WUBI_EXACT,
     val isUserCreated: Boolean = false
+)
+
+data class PredictionItem(
+    val simplified: String,
+    val display: String
 )
 
 data class QueryOptions(

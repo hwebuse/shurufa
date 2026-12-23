@@ -12,6 +12,7 @@ import android.view.View
 import io.github.hwebuse.shurufa.config.KeyboardPalette
 import io.github.hwebuse.shurufa.engine.Candidate
 import io.github.hwebuse.shurufa.engine.InputMode
+import io.github.hwebuse.shurufa.engine.PredictionItem
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -39,6 +40,8 @@ class ToolbarView(context: Context) : View(context) {
         fun onCandidateSelected(candidate: Candidate)
         fun onCandidateLongPressed(candidate: Candidate)
         fun onToggleExpandCandidates()
+        fun onPredictionSelected(item: PredictionItem)
+        fun onDismissPredictions()
         fun onSearchSubmitClicked()
         fun onSearchCancelClicked()
     }
@@ -58,6 +61,7 @@ class ToolbarView(context: Context) : View(context) {
     private var rawComposing: String = ""
     private var displayComposing: String = ""
     private var candidates: List<Candidate> = emptyList()
+    private var predictions: List<PredictionItem> = emptyList()
     private var searchInputActive: Boolean = false
     private var searchQueryText: String = ""
 
@@ -87,9 +91,11 @@ class ToolbarView(context: Context) : View(context) {
 
     private data class Slot(val id: String, val label: String, val rect: RectF = RectF())
     private data class CandChip(val candidate: Candidate, val rect: RectF, val isFirst: Boolean)
+    private data class PredChip(val item: PredictionItem, val rect: RectF)
 
     private val slots = mutableListOf<Slot>()
     private val candChips = mutableListOf<CandChip>()
+    private val predChips = mutableListOf<PredChip>()
     private val rawCodeRect = RectF()
     private val expandBtnRect = RectF()
     private val candViewport = RectF()
@@ -99,6 +105,7 @@ class ToolbarView(context: Context) : View(context) {
     private var totalCandWidth = 0f
     private var pressedIndex = -1
     private var pressedCandidate: Candidate? = null
+    private var pressedPrediction: PredictionItem? = null
     private var pressedRawCode = false
     private var pressedExpand = false
     private var downX = 0f
@@ -120,12 +127,14 @@ class ToolbarView(context: Context) : View(context) {
         rawComposing: String = "",
         displayComposing: String = "",
         candidates: List<Candidate> = emptyList(),
+        predictions: List<PredictionItem> = emptyList(),
         showWubiHint: Boolean = true,
         expanded: Boolean = false,
         searchInputActive: Boolean = false,
         searchQueryText: String = ""
     ) {
         val composingChanged = this.rawComposing != rawComposing
+        val predictionsChanged = this.predictions != predictions
         this.inputMode = inputMode
         this.traditionalMode = traditionalMode
         this.passwordMode = passwordMode
@@ -133,11 +142,12 @@ class ToolbarView(context: Context) : View(context) {
         this.rawComposing = rawComposing
         this.displayComposing = displayComposing
         this.candidates = candidates
+        this.predictions = predictions
         this.showWubiHint = showWubiHint
         this.expanded = expanded
         this.searchInputActive = searchInputActive
         this.searchQueryText = searchQueryText
-        if (composingChanged) {
+        if (composingChanged || predictionsChanged) {
             scrollXOffset = 0f
         }
         rebuildLayout()
@@ -146,6 +156,9 @@ class ToolbarView(context: Context) : View(context) {
 
     private fun isCandidateMode(): Boolean =
         !passwordMode && rawComposing.isNotEmpty()
+
+    private fun isPredictionMode(): Boolean =
+        !passwordMode && !searchInputActive && rawComposing.isEmpty() && undoCharCount == 0 && predictions.isNotEmpty()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -161,6 +174,7 @@ class ToolbarView(context: Context) : View(context) {
     private fun rebuildLayout() {
         slots.clear()
         candChips.clear()
+        predChips.clear()
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -202,11 +216,15 @@ class ToolbarView(context: Context) : View(context) {
                 candidates.forEachIndexed { idx, c ->
                     measurePaint.textSize = 16f * density
                     val wordW = measurePaint.measureText(c.displayWord)
-                    val hintW = if (showWubiHint && !c.wubiHint.isNullOrEmpty()) {
+                    val suffixW = if (!c.wubiSuffix.isNullOrEmpty()) {
+                        measurePaint.textSize = 11f * density
+                        measurePaint.measureText(c.wubiSuffix) + 1.5f * density
+                    } else 0f
+                    val hintW = if (c.wubiSuffix.isNullOrEmpty() && showWubiHint && !c.wubiHint.isNullOrEmpty()) {
                         measurePaint.textSize = 9.5f * density
                         measurePaint.measureText(c.wubiHint)
                     } else 0f
-                    val chipW = max(wordW, hintW) + 18f * density
+                    val chipW = max(wordW + suffixW, hintW) + 18f * density
                     candChips.add(
                         CandChip(
                             candidate = c,
@@ -214,6 +232,25 @@ class ToolbarView(context: Context) : View(context) {
                             isFirst = idx == 0
                         )
                     )
+                    cursorX += chipW + gap
+                }
+                totalCandWidth = cursorX
+                val maxScroll = max(0f, totalCandWidth - candViewport.width())
+                scrollXOffset = scrollXOffset.coerceIn(0f, maxScroll)
+            }
+            isPredictionMode() -> {
+                val closeW = 42f * density
+                expandBtnRect.set(w - closeW, 0f, w, h)
+                candViewport.set(4f * density, 0f, expandBtnRect.left - 2f * density, h)
+                rawCodeRect.setEmpty()
+
+                var cursorX = 2f * density
+                val gap = 6f * density
+                predictions.forEach { item ->
+                    measurePaint.textSize = 16f * density
+                    val wordW = measurePaint.measureText(item.display)
+                    val chipW = max(wordW + 22f * density, 40f * density)
+                    predChips.add(PredChip(item, RectF(cursorX, 3f * density, cursorX + chipW, h - 3f * density)))
                     cursorX += chipW + gap
                 }
                 totalCandWidth = cursorX
@@ -255,6 +292,10 @@ class ToolbarView(context: Context) : View(context) {
 
         if (isCandidateMode()) {
             drawCandidateBar(canvas, h)
+            return
+        }
+        if (isPredictionMode()) {
+            drawPredictionBar(canvas, h)
             return
         }
 
@@ -358,12 +399,35 @@ class ToolbarView(context: Context) : View(context) {
                 canvas.drawCircle(rect.left + 6f * density, rect.top + 6f * density, 2.2f * density, pinPaint)
             }
 
-            val hasHint = showWubiHint && !chip.candidate.wubiHint.isNullOrEmpty()
+            val suffix = chip.candidate.wubiSuffix
+            val hasSuffix = !suffix.isNullOrEmpty()
+            val hasHint = !hasSuffix && showWubiHint && !chip.candidate.wubiHint.isNullOrEmpty()
             val paint = if (chip.isFirst) boldPaint else textPaint
             paint.textSize = 16f * density
             paint.color = if (chip.isFirst) palette.accentBg else palette.keyText
             val cy = if (hasHint) rect.centerY() - 5f * density else rect.centerY()
-            drawCenteredText(canvas, chip.candidate.displayWord, rect.centerX(), cy, paint)
+
+            if (hasSuffix) {
+                val wordW = paint.measureText(chip.candidate.displayWord)
+                hintPaint.color = palette.hintText
+                hintPaint.textSize = 11f * density
+                val sufW = hintPaint.measureText(suffix!!)
+                val totalW = wordW + 1.5f * density + sufW
+                val startX = rect.centerX() - totalW / 2f
+                val fm = paint.fontMetrics
+                val baseline = cy - (fm.ascent + fm.descent) / 2f
+                val oldAlign = paint.textAlign
+                paint.textAlign = Paint.Align.LEFT
+                canvas.drawText(chip.candidate.displayWord, startX, baseline, paint)
+                paint.textAlign = oldAlign
+
+                val oldHintAlign = hintPaint.textAlign
+                hintPaint.textAlign = Paint.Align.LEFT
+                canvas.drawText(suffix, startX + wordW + 1.5f * density, baseline, hintPaint)
+                hintPaint.textAlign = oldHintAlign
+            } else {
+                drawCenteredText(canvas, chip.candidate.displayWord, rect.centerX(), cy, paint)
+            }
 
             if (hasHint) {
                 hintPaint.color = palette.hintText
@@ -392,6 +456,38 @@ class ToolbarView(context: Context) : View(context) {
         drawCenteredText(canvas, if (expanded) "▴" else "▾", expandBtnRect.centerX(), expandBtnRect.centerY(), textPaint)
     }
 
+    private fun drawPredictionBar(canvas: Canvas, h: Float) {
+        canvas.save()
+        canvas.clipRect(candViewport)
+        canvas.translate(candViewport.left - scrollXOffset, 0f)
+        for (chip in predChips) {
+            val rect = chip.rect
+            val screenLeft = candViewport.left + rect.left - scrollXOffset
+            val screenRight = candViewport.left + rect.right - scrollXOffset
+            if (screenRight < candViewport.left || screenLeft > candViewport.right) continue
+
+            if (pressedPrediction === chip.item) {
+                pillPaint.color = palette.keyPressedBg
+                canvas.drawRoundRect(rect, 7f * density, 7f * density, pillPaint)
+            }
+            textPaint.textSize = 16f * density
+            textPaint.color = palette.keyText
+            drawCenteredText(canvas, chip.item.display, rect.centerX(), rect.centerY(), textPaint)
+        }
+        canvas.restore()
+
+        if (pressedExpand) {
+            pillPaint.color = palette.keyPressedBg
+            tempRect.set(expandBtnRect.left + 2f * density, 6f * density, expandBtnRect.right - 2f * density, h - 6f * density)
+            canvas.drawRoundRect(tempRect, 6f * density, 6f * density, pillPaint)
+        }
+        dividerPaint.color = palette.divider
+        canvas.drawLine(expandBtnRect.left, 8f * density, expandBtnRect.left, h - 8f * density, dividerPaint)
+        textPaint.textSize = 18f * density
+        textPaint.color = palette.hintText
+        drawCenteredText(canvas, "×", expandBtnRect.centerX(), expandBtnRect.centerY(), textPaint)
+    }
+
     private fun drawCenteredText(canvas: Canvas, text: String, cx: Float, cy: Float, paint: Paint) {
         val fm = paint.fontMetrics
         val baseline = cy - (fm.ascent + fm.descent) / 2f
@@ -401,6 +497,9 @@ class ToolbarView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (isCandidateMode()) {
             return handleCandidateTouch(event)
+        }
+        if (isPredictionMode()) {
+            return handlePredictionTouch(event)
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -507,6 +606,62 @@ class ToolbarView(context: Context) : View(context) {
                 pressedRawCode = false
                 pressedExpand = false
                 pressedCandidate = null
+                draggingCandidates = false
+                invalidate()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun handlePredictionTouch(event: MotionEvent): Boolean {
+        val maxScroll = max(0f, totalCandWidth - candViewport.width())
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                lastX = event.x
+                draggingCandidates = false
+                pressedExpand = expandBtnRect.contains(event.x, event.y)
+                pressedPrediction = null
+                if (!pressedExpand && candViewport.contains(event.x, event.y)) {
+                    val localX = event.x - candViewport.left + scrollXOffset
+                    pressedPrediction = predChips.firstOrNull { localX >= it.rect.left && localX <= it.rect.right }?.item
+                }
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (pressedExpand) return true
+                val dxTotal = event.x - downX
+                if (!draggingCandidates && abs(dxTotal) > 8f * density) {
+                    draggingCandidates = true
+                    pressedPrediction = null
+                }
+                if (draggingCandidates && maxScroll > 0f) {
+                    val dx = lastX - event.x
+                    scrollXOffset = (scrollXOffset + dx).coerceIn(0f, maxScroll)
+                    invalidate()
+                }
+                lastX = event.x
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                val closeHit = pressedExpand
+                val predHit = pressedPrediction
+                val dragged = draggingCandidates
+                pressedExpand = false
+                pressedPrediction = null
+                draggingCandidates = false
+                invalidate()
+                when {
+                    closeHit && expandBtnRect.contains(event.x, event.y) -> listener?.onDismissPredictions()
+                    !dragged && predHit != null -> listener?.onPredictionSelected(predHit)
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                pressedExpand = false
+                pressedPrediction = null
                 draggingCandidates = false
                 invalidate()
                 return true
