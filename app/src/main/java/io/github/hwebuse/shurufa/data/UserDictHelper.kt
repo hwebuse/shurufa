@@ -202,6 +202,79 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
         writableDatabase.update("user_freq", cv, "deleted = 0", null)
     }
 
+    data class CustomPhraseRecord(
+        val abbr: String,
+        val content: String,
+        val updatedTs: Long,
+        val deleted: Boolean
+    )
+
+    fun exportAllUserFreq(): List<UserFreqRecord> {
+        val out = ArrayList<UserFreqRecord>()
+        readableDatabase.rawQuery(
+            "SELECT mode, code, word, freq, last_used_ts, pinned, updated_ts, deleted FROM user_freq",
+            null
+        ).use { c ->
+            while (c.moveToNext()) out.add(readRecord(c))
+        }
+        return out
+    }
+
+    fun replaceUserFreq(records: List<UserFreqRecord>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (r in records) {
+                val cv = ContentValues().apply {
+                    put("mode", r.mode)
+                    put("code", r.code)
+                    put("word", r.word)
+                    put("freq", r.freq)
+                    put("last_used_ts", r.lastUsedTs)
+                    put("pinned", if (r.pinned) 1 else 0)
+                    put("updated_ts", r.updatedTs)
+                    put("deleted", if (r.deleted) 1 else 0)
+                }
+                db.insertWithOnConflict("user_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun exportAllCustomPhrases(): List<CustomPhraseRecord> {
+        val out = ArrayList<CustomPhraseRecord>()
+        readableDatabase.rawQuery(
+            "SELECT abbr, content, updated_ts, deleted FROM custom_phrases",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(CustomPhraseRecord(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) != 0))
+            }
+        }
+        return out
+    }
+
+    fun replaceCustomPhrases(records: List<CustomPhraseRecord>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (r in records) {
+                val cv = ContentValues().apply {
+                    put("abbr", r.abbr)
+                    put("content", r.content)
+                    put("updated_ts", r.updatedTs)
+                    put("deleted", if (r.deleted) 1 else 0)
+                }
+                db.insertWithOnConflict("custom_phrases", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun readRecord(c: android.database.Cursor): UserFreqRecord = UserFreqRecord(
         mode = c.getString(0),
         code = c.getString(1),

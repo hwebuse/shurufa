@@ -75,7 +75,9 @@ import io.github.hwebuse.shurufa.ime.HapticHelper
 import io.github.hwebuse.shurufa.ime.SwipeSymbolMap
 import io.github.hwebuse.shurufa.network.ShurufaHttpClient
 import io.github.hwebuse.shurufa.security.SecurePrefsStore
+import io.github.hwebuse.shurufa.sync.GitHubSyncManager
 import io.github.hwebuse.shurufa.ui.theme.ShurufaTheme
+import io.github.hwebuse.shurufa.update.AppUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,18 +94,25 @@ class SettingsActivity : ComponentActivity() {
 
     private lateinit var prefs: ImePreferences
     private lateinit var hapticHelper: HapticHelper
+    private var imeEnabledState = mutableStateOf(false)
+    private var imeDefaultState = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         prefs = ImePreferences(this)
         hapticHelper = HapticHelper(this)
+        refreshImeStatus()
 
         setContent {
             ShurufaTheme {
                 var config by remember { mutableStateOf(prefs.load()) }
+                val imeEnabled by imeEnabledState
+                val imeDefault by imeDefaultState
                 SettingsScreen(
                     config = config,
+                    imeEnabled = imeEnabled,
+                    imeDefault = imeDefault,
                     onConfigUpdate = { updater ->
                         updater()
                         config = prefs.load()
@@ -112,10 +121,27 @@ class SettingsActivity : ComponentActivity() {
                     hapticHelper = hapticHelper,
                     onOpenImeSettings = { openImeSettings() },
                     onShowImePicker = { showImePicker() },
-                    onOpenAppDetails = { openAppDetails() }
+                    onOpenPowerSettings = { openMiuiPowerOrDetails() }
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshImeStatus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) refreshImeStatus()
+    }
+
+    private fun refreshImeStatus() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imeEnabledState.value = imm?.enabledInputMethodList?.any { it.packageName == packageName } == true
+        val defaultIme = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+        imeDefaultState.value = defaultIme.startsWith("$packageName/")
     }
 
     private fun openImeSettings() {
@@ -129,12 +155,22 @@ class SettingsActivity : ComponentActivity() {
         imm?.showInputMethodPicker()
     }
 
-    private fun openAppDetails() {
-        runCatching {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
+    private fun openMiuiPowerOrDetails() {
+        // 优先尝试 MIUI / HyperOS 省电策略页，失败则优雅回退到标准应用详情页
+        val openedMiui = runCatching {
+            val intent = Intent("miui.intent.action.POWER_HIDE_MODE_APP_LIST").apply {
+                putExtra("package_name", packageName)
+                putExtra("package_label", getString(io.github.hwebuse.shurufa.R.string.app_name))
             }
             startActivity(intent)
+        }.isSuccess
+        if (!openedMiui) {
+            runCatching {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                startActivity(intent)
+            }
         }
     }
 }
@@ -143,12 +179,14 @@ class SettingsActivity : ComponentActivity() {
 @Composable
 private fun SettingsScreen(
     config: ImeConfig,
+    imeEnabled: Boolean,
+    imeDefault: Boolean,
     onConfigUpdate: (() -> Unit) -> Unit,
     prefs: ImePreferences,
     hapticHelper: HapticHelper,
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
-    onOpenAppDetails: () -> Unit
+    onOpenPowerSettings: () -> Unit
 ) {
     var editingKey by remember { mutableStateOf<Char?>(null) }
     var showClearUserDictDialog by remember { mutableStateOf(false) }
@@ -169,6 +207,15 @@ private fun SettingsScreen(
     var customUrl by remember { mutableStateOf(config.customSourceUrl) }
     var customPath by remember { mutableStateOf(config.customSourceJsonPath) }
     var extraHosts by remember { mutableStateOf(config.extraImageHosts) }
+    var githubPat by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_GITHUB_PAT).orEmpty()) }
+    var syncPassphrase by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE).orEmpty()) }
+    var syncStatus by remember { mutableStateOf("仅手动触发同步；绝不同步普通剪贴板与密钥") }
+    var syncBusy by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf("当前版本 v${BuildConfig.VERSION_NAME}（仅手动检查）") }
+    var latestRelease by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
+    var updateProgress by remember { mutableIntStateOf(-1) }
+    var updateBusy by remember { mutableStateOf(false) }
+    val syncManager = remember { GitHubSyncManager(context, prefs, secureStore) }
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -216,10 +263,16 @@ private fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. 启用与 MIUI 14 省电快捷入口
-            SectionCard(title = "启用与 MIUI 14 省电设置") {
+            // 1. MIUI 14 / HyperOS 首次引导页（实时检测启用与默认状态）
+            SectionCard(title = "首次启用与 MIUI 14 省电引导") {
                 Text(
-                    "依次启用并切换为默认输入法；红米 / MIUI 14 建议将省电策略设为「无限制」以防后台被杀。",
+                    "状态自检：${if (imeEnabled) "✅ 已启用" else "⬜ 未启用"}  ·  ${if (imeDefault) "✅ 已设为默认" else "⬜ 未设为默认"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "依次完成启用与切换；红米 MIUI 14 / HyperOS 请将省电策略设为「无限制」，避免后台被系统查杀。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -232,21 +285,21 @@ private fun SettingsScreen(
                         onClick = onOpenImeSettings,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("1. 启用输入法", maxLines = 1)
+                        Text(if (imeEnabled) "✓ 1. 已启用" else "1. 启用输入法", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onShowImePicker,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("2. 切换默认", maxLines = 1)
+                        Text(if (imeDefault) "✓ 2. 已默认" else "2. 切换默认", maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(
-                    onClick = onOpenAppDetails,
+                    onClick = onOpenPowerSettings,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("3. 应用详情（设省电策略为「无限制」）")
+                    Text("3. 省电策略设为「无限制」（自动跳转 MIUI 设置）")
                 }
             }
 
@@ -627,7 +680,145 @@ private fun SettingsScreen(
                 }
             }
 
-            // 6. 实机快速测试区
+            // 6. GitHub 私有仓同步（阶段 5）
+            SectionCard(title = "GitHub 私有仓同步（hwebuse/shurufa_data）") {
+                Text(
+                    "仅同步 user_freq、custom_phrases、置顶剪贴板、非敏感设置与收藏表情元数据；严禁同步普通剪贴板历史、基础大词库和任何密钥。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = githubPat,
+                    onValueChange = { githubPat = it },
+                    label = { Text("Fine-grained PAT（仅授 shurufa_data 读写权限）") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = syncPassphrase,
+                    onValueChange = { syncPassphrase = it },
+                    label = { Text("可选端到端加密口令（PBKDF2 + AES-256-GCM）") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(onClick = {
+                    secureStore.putSecret(SecurePrefsStore.SECRET_GITHUB_PAT, githubPat.trim())
+                    secureStore.putSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE, syncPassphrase.trim())
+                    syncStatus = "已加密保存至本地 Android Keystore"
+                }) {
+                    Text("安全保存同步凭据")
+                }
+                Text(syncStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        enabled = !syncBusy,
+                        onClick = {
+                            syncBusy = true
+                            syncStatus = "正在上传至 hwebuse/shurufa_data…"
+                            scope.launch {
+                                val res = syncManager.uploadAll()
+                                syncStatus = res.message
+                                syncBusy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("立即上传", maxLines = 1) }
+                    OutlinedButton(
+                        enabled = !syncBusy,
+                        onClick = {
+                            syncBusy = true
+                            syncStatus = "正在拉取并智能合并…"
+                            scope.launch {
+                                val res = syncManager.pullAndMerge()
+                                syncStatus = res.message
+                                syncBusy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("拉取合并", maxLines = 1) }
+                }
+            }
+
+            // 7. 应用内手动检查更新（阶段 5）
+            SectionCard(title = "应用内检查更新（GitHub Releases）") {
+                Text(updateStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (updateProgress in 0..100) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("下载进度：$updateProgress%", style = MaterialTheme.typography.labelSmall)
+                }
+                latestRelease?.takeIf { it.hasUpdate }?.let { rel ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "发现新版本 ${rel.tagName}（${String.format(Locale.US, "%.2f MB", rel.apkSizeBytes / (1024.0 * 1024.0))}）\n${rel.notes.take(400)}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        enabled = !updateBusy,
+                        onClick = {
+                            updateBusy = true
+                            updateStatus = "正在检查 GitHub Releases 最新版本…"
+                            scope.launch {
+                                when (val res = AppUpdater.checkLatest(context)) {
+                                    is AppUpdater.CheckResult.Ok -> {
+                                        latestRelease = res.info
+                                        updateStatus = if (res.info.hasUpdate) {
+                                            "发现新版本 ${res.info.tagName}，可点击右侧下载覆盖升级"
+                                        } else {
+                                            "已是最新版本（远端 ${res.info.tagName}）"
+                                        }
+                                    }
+                                    is AppUpdater.CheckResult.Error -> {
+                                        updateStatus = res.message
+                                    }
+                                }
+                                updateBusy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("检查更新", maxLines = 1) }
+                    val canInstall = latestRelease?.hasUpdate == true
+                    Button(
+                        enabled = canInstall && !updateBusy,
+                        onClick = {
+                            val rel = latestRelease ?: return@Button
+                            updateBusy = true
+                            updateProgress = 0
+                            updateStatus = "正在下载并校验 SHA-256…"
+                            scope.launch {
+                                val res = AppUpdater.downloadApk(context, rel) { pct -> updateProgress = pct }
+                                res.onSuccess { file ->
+                                    val launched = AppUpdater.launchInstaller(context, file)
+                                    updateStatus = if (launched) {
+                                        "已拉起系统安装器覆盖升级（保留全部本地数据）"
+                                    } else {
+                                        "请先开启「允许安装未知应用」后再次点击"
+                                    }
+                                }.onFailure { err ->
+                                    updateStatus = err.message ?: "下载失败"
+                                }
+                                updateBusy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("下载并安装", maxLines = 1) }
+                }
+            }
+
+            // 8. 实机快速测试区
             SectionCard(title = "键盘实机测试区") {
                 OutlinedTextField(
                     value = normalTestText,
@@ -664,7 +855,7 @@ private fun SettingsScreen(
                 Text("版本：v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "当前阶段 4 构建仅在用户主动打开「搜图」并搜索时联网，受 OkHttp 白名单与审计日志管控；打字/词库/简繁/剪贴板/Emoji 仍 100% 离线，零统计/埋点/广告/黑盒引擎。",
+                    "Shurufa v${BuildConfig.VERSION_NAME} 完整版：打字/词库/简繁/剪贴板/编辑/Emoji 100% 离线；仅在主动触发「搜图 / 同步 GitHub / 检查更新」时联网，并强制经过 OkHttp 白名单与本地审计日志。零统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )

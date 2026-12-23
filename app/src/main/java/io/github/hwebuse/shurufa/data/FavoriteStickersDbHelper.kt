@@ -90,6 +90,47 @@ class FavoriteStickersDbHelper(context: Context) : SQLiteOpenHelper(
         return out
     }
 
+    fun listAllIncludingDeleted(): List<FavoriteSticker> {
+        val out = ArrayList<FavoriteSticker>()
+        readableDatabase.rawQuery(
+            "SELECT url, title, source_id, updated_ts, deleted FROM favorite_stickers",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    FavoriteSticker(
+                        url = c.getString(0),
+                        title = c.getString(1),
+                        sourceId = c.getString(2),
+                        updatedTs = c.getLong(3),
+                        deleted = c.getInt(4) != 0
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun upsertMerged(items: List<FavoriteSticker>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (item in items) {
+                val cv = ContentValues().apply {
+                    put("url", item.url)
+                    put("title", item.title)
+                    put("source_id", item.sourceId)
+                    put("updated_ts", item.updatedTs)
+                    put("deleted", if (item.deleted) 1 else 0)
+                }
+                db.insertWithOnConflict("favorite_stickers", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     companion object {
         private const val DB_NAME = "favorite_stickers.db"
         private const val DB_VERSION = 1

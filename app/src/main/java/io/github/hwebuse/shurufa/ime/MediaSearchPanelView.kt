@@ -101,7 +101,7 @@ class MediaSearchPanelView(context: Context) : LinearLayout(context) {
     private val mediaBtn = makeFooterBtn("搜图")
     private val symbolBtn = makeFooterBtn("符号")
 
-    private val hotTags = listOf("开心", "谢谢", "无语", "加油", "晚安", "抱抱", "赞", "害羞", "再见", "摸鱼")
+    private val hotTags = listOf("猫", "熊猫", "开心", "笑", "狗", "晚安", "谢谢", "无语", "抱抱", "赞", "害羞", "摸鱼")
 
     init {
         orientation = VERTICAL

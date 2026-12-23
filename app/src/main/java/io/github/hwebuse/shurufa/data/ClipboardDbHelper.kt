@@ -121,6 +121,29 @@ class ClipboardDbHelper(context: Context) : SQLiteOpenHelper(
         writableDatabase.delete("clipboard_items", "pinned = 0", null)
     }
 
+    /** 严格仅导出用户手动置顶项，严禁导出普通剪贴板历史 */
+    fun listPinnedOnly(): List<ClipboardItem> {
+        val out = ArrayList<ClipboardItem>()
+        readableDatabase.rawQuery(
+            "SELECT id, content, created_ts, pinned FROM clipboard_items WHERE pinned = 1 ORDER BY created_ts DESC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(ClipboardItem(c.getLong(0), c.getString(1), c.getLong(2), true))
+            }
+        }
+        return out
+    }
+
+    fun upsertPinned(content: String, createdTs: Long) {
+        val cv = ContentValues().apply {
+            put("content", ClipboardFilter.normalizeForStorage(content))
+            put("created_ts", createdTs)
+            put("pinned", 1)
+        }
+        writableDatabase.insertWithOnConflict("clipboard_items", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     companion object {
         private const val DB_NAME = "clipboard_local.db"
         private const val DB_VERSION = 1

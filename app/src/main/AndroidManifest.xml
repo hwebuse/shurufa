@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 阶段 4：仅在用户主动触发搜图/同步/检查更新时联网；受 OkHttp 域名白名单与本地审计日志强制管控 -->
+    <!-- 阶段 4~5：仅在用户主动触发搜图/同步/检查更新时联网；应用内更新覆盖安装需 REQUEST_INSTALL_PACKAGES -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:name=".ShurufaApp"

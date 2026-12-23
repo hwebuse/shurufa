@@ -14,7 +14,8 @@ import java.net.URLEncoder
 
 /**
  * 1. 零隐私开源中文表情包索引源：zhaoolee/ChineseBQB
- *    拉取 JSON 索引后 100% 本地完成关键词过滤，搜索词绝不发送给第三方服务器。
+ *    上游已移除旧版 chinesebqb_github.json，改为拉取 GitHub Trees API 全量文件树
+ *    并缓存为本地精简 JSON 索引；关键词匹配 100% 在手机端本地完成，搜索词绝不上传第三方。
  */
 class ChineseBqbProvider(
     private val context: Context,
@@ -25,52 +26,52 @@ class ChineseBqbProvider(
     override val displayName = "ChineseBQB"
 
     override suspend fun search(keyword: String, page: Int): MediaResult = withContext(Dispatchers.IO) {
-        val indexFile = File(context.cacheDir, "media_index/chinesebqb_github.json")
-        if (!indexFile.exists() || indexFile.length() == 0L) {
-            val fetched = fetchIndex(indexFile)
+        val indexFile = File(context.cacheDir, INDEX_CACHE_PATH)
+        if (!indexFile.exists() || indexFile.length() < 100L) {
+            val fetched = fetchTreeIndex(indexFile)
             if (fetched != null) return@withContext MediaResult.Error(fetched)
         }
         val jsonText = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrElse {
             return@withContext MediaResult.Error("读取本地表情索引失败：${it.message}")
         }
-        val items = parseIndex(jsonText, keyword.trim(), page)
+        val items = parseCachedIndex(jsonText, keyword.trim(), page)
         MediaResult.Success(
             items = items,
-            notice = if (items.isEmpty()) "本地索引未匹配到「$keyword」，可换个词或点右上刷新索引" else "本地离线匹配（搜索词未上传）"
+            notice = if (items.isEmpty()) "本地索引未匹配到「$keyword」，可换个词或点右上刷新" else "本地匹配（搜索词未上传）"
         )
     }
 
     suspend fun refreshIndex(): MediaResult = withContext(Dispatchers.IO) {
-        val indexFile = File(context.cacheDir, "media_index/chinesebqb_github.json")
-        val err = fetchIndex(indexFile)
+        val indexFile = File(context.cacheDir, INDEX_CACHE_PATH)
+        val err = fetchTreeIndex(indexFile)
         if (err != null) {
             MediaResult.Error(err)
         } else {
             val jsonText = indexFile.readText(Charsets.UTF_8)
-            MediaResult.Success(parseIndex(jsonText, "", 1), "索引已更新并缓存到本地")
+            MediaResult.Success(parseCachedIndex(jsonText, "", 1), "已更新 6,000+ 本地索引")
         }
     }
 
-    private fun fetchIndex(target: File): String? {
-        val proxy = prefs.load().chineseBqbProxyPrefix.trim()
-        val url = if (proxy.isNotEmpty()) {
-            proxy.trimEnd('/') + "/" + RAW_INDEX_URL
-        } else {
-            RAW_INDEX_URL
-        }
-        val req = Request.Builder().url(url).get().build()
+    private fun fetchTreeIndex(target: File): String? {
+        val req = Request.Builder()
+            .url(GITHUB_TREE_API_URL)
+            .header("Accept", "application/vnd.github+json")
+            .get()
+            .build()
         return try {
             ShurufaHttpClient.client(context).newCall(req).execute().use { resp ->
+                if (resp.code == 403 || resp.code == 429) {
+                    return "GitHub 匿名 API 限流（HTTP ${resp.code}），请稍后再点刷新"
+                }
                 if (!resp.isSuccessful) {
                     return "拉取 ChineseBQB 索引失败（HTTP ${resp.code}）"
                 }
                 val body = resp.body?.string().orEmpty()
-                if (body.length < 100) {
-                    return "ChineseBQB 索引内容异常"
-                }
+                val compact = buildCompactIndexFromGitTree(body)
+                    ?: return "ChineseBQB 目录树解析异常"
                 target.parentFile?.mkdirs()
                 val tmp = File(target.parentFile, "${target.name}.tmp")
-                tmp.writeText(body, Charsets.UTF_8)
+                tmp.writeText(compact, Charsets.UTF_8)
                 if (target.exists()) target.delete()
                 if (!tmp.renameTo(target)) {
                     tmp.copyTo(target, overwrite = true)
@@ -83,38 +84,61 @@ class ChineseBqbProvider(
         }
     }
 
-    private fun parseIndex(jsonText: String, keyword: String, page: Int): List<MediaItem> {
-        val proxy = prefs.load().chineseBqbProxyPrefix.trim()
+    private fun parseCachedIndex(jsonText: String, keyword: String, page: Int): List<MediaItem> {
+        val proxy = prefs.load().chineseBqbProxyPrefix.trim().trimEnd('/')
         val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
         val arr = root.optJSONArray("data") ?: return emptyList()
         val kw = keyword.lowercase()
         val matched = ArrayList<MediaItem>()
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val category = obj.optString("category", "")
-            val rawUrl = obj.optString("url", "")
-            if (rawUrl.isEmpty()) continue
-            if (kw.isNotEmpty() && !category.lowercase().contains(kw) && !rawUrl.lowercase().contains(kw)) {
-                continue
-            }
-            val finalUrl = if (proxy.isNotEmpty() && rawUrl.startsWith("https://raw.githubusercontent.com/")) {
-                proxy.trimEnd('/') + "/" + rawUrl
-            } else {
-                rawUrl
-            }
-            val title = category.ifEmpty { rawUrl.substringAfterLast('/') }
+            val path = obj.optString("path", "")
+            if (path.isEmpty()) continue
+            if (kw.isNotEmpty() && !path.lowercase().contains(kw)) continue
+            val rawUrl = buildRawUrl(path)
+            val finalUrl = if (proxy.isNotEmpty()) "$proxy/$rawUrl" else rawUrl
+            val title = path.substringAfterLast('/')
             matched.add(MediaItem(finalUrl, title, SOURCE_ID))
-            if (matched.size >= 120) break
+            if (matched.size >= 160) break
         }
         val pageSize = 36
-        val start = ((page - 1).coerceAtLeast(0)) * pageSize
+        val start = (page - 1).coerceAtLeast(0) * pageSize
         if (start >= matched.size) return matched.take(pageSize)
         return matched.subList(start, (start + pageSize).coerceAtMost(matched.size))
     }
 
     companion object {
         const val SOURCE_ID = "chinesebqb"
-        const val RAW_INDEX_URL = "https://raw.githubusercontent.com/zhaoolee/ChineseBQB/master/chinesebqb_github.json"
+        private const val INDEX_CACHE_PATH = "media_index/chinesebqb_tree_v2.json"
+        const val GITHUB_TREE_API_URL =
+            "https://api.github.com/repos/zhaoolee/ChineseBQB/git/trees/master?recursive=1"
+        private const val RAW_BASE_URL =
+            "https://raw.githubusercontent.com/zhaoolee/ChineseBQB/master/"
+        private val IMAGE_EXTS = setOf("gif", "png", "jpg", "jpeg", "webp")
+
+        fun buildCompactIndexFromGitTree(treeJson: String): String? {
+            val root = runCatching { JSONObject(treeJson) }.getOrNull() ?: return null
+            val tree = root.optJSONArray("tree") ?: return null
+            val data = JSONArray()
+            for (i in 0 until tree.length()) {
+                val node = tree.optJSONObject(i) ?: continue
+                if (node.optString("type") != "blob") continue
+                val path = node.optString("path", "")
+                val ext = path.substringAfterLast('.', "").lowercase()
+                if (ext !in IMAGE_EXTS) continue
+                data.put(JSONObject().put("path", path))
+            }
+            if (data.length() == 0) return null
+            return JSONObject().put("data", data).toString()
+        }
+
+        fun buildRawUrl(repoPath: String): String {
+            val encodedPath = repoPath.split('/')
+                .joinToString("/") { seg ->
+                    URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
+                }
+            return RAW_BASE_URL + encodedPath
+        }
     }
 }
 
@@ -246,15 +270,11 @@ class CustomMediaProvider(
     companion object {
         const val SOURCE_ID = "custom"
 
-        /**
-         * 支持简易路径：如 "res"、"data.items"、"data[].url"（或自动兼容 ChineseBQB 格式）。
-         */
         fun extractItemsByPath(jsonText: String, path: String, keyword: String): List<MediaItem> {
             val root = runCatching { JSONObject(jsonText) }.getOrNull() ?: return emptyList()
             val out = ArrayList<MediaItem>()
             val kw = keyword.lowercase()
 
-            // 支持 "a.b[].url"
             val parts = path.split(".").filter { it.isNotEmpty() }
             var current: Any? = root
             for (idx in parts.indices) {
