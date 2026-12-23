@@ -4,7 +4,8 @@ data class MediaItem(
     val url: String,
     val title: String,
     val sourceId: String,
-    val isGifHint: Boolean = url.lowercase().contains(".gif")
+    val isGifHint: Boolean = url.lowercase().contains(".gif"),
+    val thumbUrl: String? = null
 )
 
 sealed class MediaResult {

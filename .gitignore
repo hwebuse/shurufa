@@ -22,6 +22,9 @@ secrets.*
 .env
 .env.*
 
+# Local private specification (keep local only, do not push to GitHub)
+SPEC.md
+
 # Local machine & SDK configuration
 local.properties
 

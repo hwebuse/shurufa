@@ -8,15 +8,15 @@
 
 ---
 
-## 全部开发阶段已完成（`v1.0.0`）
+## 全部开发阶段已完成（`v1.0.1`）
 
-- [x] **阶段 0**：规格定稿（[SPEC.md](SPEC.md)）、密钥隔离与初始化脚本（`release.jks` 存仓库外部）、私有同步仓创建
+- [x] **阶段 0**：需求规格确认（`SPEC.md` 仅本地维护、不上传至 GitHub）、密钥隔离与初始化脚本（`release.jks` 存仓库外部）、私有同步仓创建
 - [x] **阶段 1（`v0.1.0`）**：Gradle Kotlin DSL 骨架、GitHub Actions 云端自动签名编译、纯 Canvas 26 键/数字键盘、空格滑移光标、退格左滑快删 + 3 秒撤销、密码框隐私熔断、MIUI 14 底部安全区与高度实时预览
 - [x] **阶段 2（`v0.2.0` / `v0.2.1`）**：86 五笔 + 全拼混输引擎、动静分离 SQLite 双库（`base_dict.db` + `user_dict.db`）、防冲突四码自动上屏、五码顶字上屏、混输 `z` 键第 2~4 位通配（纯五笔全位置通配）、拼音候选反查五笔编码、动态调频、长按候选置顶/删词、自造词自动记忆、纯 Kotlin OpenCC 词组级简繁切换；修复透明浮层撑满整屏问题
 - [x] **阶段 3（`v0.3.0`）**：对齐百度手机输入法 26 键布局（`! @ # $ % & * ( )` + `' 、 - _ ： ； ？` + 底部白色 `，/。` 合一键 + 工具条 `混/五/拼` 胶囊）、Android 12 防刷屏独立离线剪贴板（`clipboard_local.db`）、快捷编辑面板、本地 Unicode Emoji 与分类符号面板
 - [x] **阶段 4（`v0.4.0`）**：工具条与 `Shift`/`Backspace` 统一描边矢量几何图标、OkHttp 4.12.1 + Coil 2.7.0（含 `coil-gif`）共享白名单（DNS 前预检 + 重定向校验）与脱敏审计日志（`network_audit.db`）、国内中文表情包源（`ChineseBQB`、`cn.apihz.cn` 三通道、自定义 REST/JSON）、适配微信/QQ 的三级上屏兜底策略、键盘直输中文搜图词
-- [x] **阶段 5（`v1.0.0`）**：
-  - 修复 `ChineseBQB` 上游移除旧 JSON 导致的 HTTP 404，改用 `api.github.com/repos/zhaoolee/ChineseBQB/git/trees/master?recursive=1` 全量拉取 6,074 张中文表情路径并缓存为本地精简索引（搜索词仍 100% 本地匹配不上传）
+- [x] **阶段 5（`v1.0.0` / `v1.0.1`）**：
+  - 接入 `ChineseBQB` 官方自动更新开放目录索引 `https://zhaoolee.com/ChineseBQB/catalog/search.json`（5,887 条表情，预览优先加载 WebP 缩略图、发送/收藏拉取原图与动图，绕开 GitHub API 匿名限流，并保留 GitHub Trees API 自动兜底；搜索词仍 100% 本地匹配不上传）
   - **GitHub 私有仓双向同步**（`hwebuse/shurufa_data`）：Android Keystore 加密保存 Fine-grained PAT、可选 **PBKDF2WithHmacSHA256 (100,000 次) + AES-256-GCM** 端到端加密、软删除防回弹智能合并；**严禁同步普通剪贴板历史、基础大词库与任何密钥**
   - **应用内手动检查更新**：调用 GitHub Releases API 对比语义化版本、下载并校验 **SHA-256** 后唤起系统安装器覆盖升级（保留全部本地词频与设置）
   - **MIUI 14 / HyperOS 首次引导页**：实时检测启用/默认状态，一键跳转 MIUI 省电策略页（优雅回退应用详情页）

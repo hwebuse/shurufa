@@ -35,6 +35,7 @@ object DomainWhitelist {
     private val APIHZ_SOGOU_IMAGE_SUFFIXES = setOf(".sogoucdn.com", ".sogou.com", ".gtimg.cn", ".qq.com", ".qpic.cn")
 
     private val CHINESEBQB_HOSTS = setOf(
+        "zhaoolee.com",
         "raw.githubusercontent.com",
         "cdn.jsdelivr.net"
     )

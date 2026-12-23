@@ -14,8 +14,10 @@ import java.net.URLEncoder
 
 /**
  * 1. 零隐私开源中文表情包索引源：zhaoolee/ChineseBQB
- *    上游已移除旧版 chinesebqb_github.json，改为拉取 GitHub Trees API 全量文件树
- *    并缓存为本地精简 JSON 索引；关键词匹配 100% 在手机端本地完成，搜索词绝不上传第三方。
+ *    主源使用官方开放数据源 https://zhaoolee.com/ChineseBQB/catalog/search.json
+ *    （5,887+ 表情、无 GitHub API 60次/时限流、自带 WebP 缩略图 thumb 与原图/动图 src）；
+ *    主源不可达时自动回退到 GitHub Trees API 全量索引。
+ *    关键词匹配 100% 在手机端本地完成，搜索词绝不上传第三方。
  */
 class ChineseBqbProvider(
     private val context: Context,
@@ -28,7 +30,7 @@ class ChineseBqbProvider(
     override suspend fun search(keyword: String, page: Int): MediaResult = withContext(Dispatchers.IO) {
         val indexFile = File(context.cacheDir, INDEX_CACHE_PATH)
         if (!indexFile.exists() || indexFile.length() < 100L) {
-            val fetched = fetchTreeIndex(indexFile)
+            val fetched = fetchOfficialThenFallback(indexFile)
             if (fetched != null) return@withContext MediaResult.Error(fetched)
         }
         val jsonText = runCatching { indexFile.readText(Charsets.UTF_8) }.getOrElse {
@@ -43,16 +45,46 @@ class ChineseBqbProvider(
 
     suspend fun refreshIndex(): MediaResult = withContext(Dispatchers.IO) {
         val indexFile = File(context.cacheDir, INDEX_CACHE_PATH)
-        val err = fetchTreeIndex(indexFile)
+        val err = fetchOfficialThenFallback(indexFile)
         if (err != null) {
             MediaResult.Error(err)
         } else {
             val jsonText = indexFile.readText(Charsets.UTF_8)
-            MediaResult.Success(parseCachedIndex(jsonText, "", 1), "已更新 6,000+ 本地索引")
+            val count = runCatching { JSONObject(jsonText).optJSONArray("data")?.length() ?: 0 }.getOrDefault(0)
+            MediaResult.Success(parseCachedIndex(jsonText, "", 1), "已更新 $count 张本地索引")
         }
     }
 
-    private fun fetchTreeIndex(target: File): String? {
+    private fun fetchOfficialThenFallback(target: File): String? {
+        val officialErr = fetchOfficialCatalog(target)
+        if (officialErr == null) return null
+        val fallbackErr = fetchGitHubTreeFallback(target)
+        return if (fallbackErr == null) null else "$officialErr；回退失败：$fallbackErr"
+    }
+
+    private fun fetchOfficialCatalog(target: File): String? {
+        val req = Request.Builder()
+            .url(OFFICIAL_SEARCH_JSON_URL)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return try {
+            ShurufaHttpClient.client(context).newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return "拉取官方索引失败（HTTP ${resp.code}）"
+                }
+                val body = resp.body?.string().orEmpty()
+                val compact = buildCompactIndexFromOfficialSearch(body)
+                    ?: return "官方索引格式解析异常"
+                writeAtomically(target, compact)
+                null
+            }
+        } catch (e: Exception) {
+            "拉取官方索引失败：${e.message ?: "网络错误"}"
+        }
+    }
+
+    private fun fetchGitHubTreeFallback(target: File): String? {
         val req = Request.Builder()
             .url(GITHUB_TREE_API_URL)
             .header("Accept", "application/vnd.github+json")
@@ -60,27 +92,28 @@ class ChineseBqbProvider(
             .build()
         return try {
             ShurufaHttpClient.client(context).newCall(req).execute().use { resp ->
-                if (resp.code == 403 || resp.code == 429) {
-                    return "GitHub 匿名 API 限流（HTTP ${resp.code}），请稍后再点刷新"
-                }
                 if (!resp.isSuccessful) {
-                    return "拉取 ChineseBQB 索引失败（HTTP ${resp.code}）"
+                    return "HTTP ${resp.code}"
                 }
                 val body = resp.body?.string().orEmpty()
                 val compact = buildCompactIndexFromGitTree(body)
-                    ?: return "ChineseBQB 目录树解析异常"
-                target.parentFile?.mkdirs()
-                val tmp = File(target.parentFile, "${target.name}.tmp")
-                tmp.writeText(compact, Charsets.UTF_8)
-                if (target.exists()) target.delete()
-                if (!tmp.renameTo(target)) {
-                    tmp.copyTo(target, overwrite = true)
-                    tmp.delete()
-                }
+                    ?: return "目录树解析异常"
+                writeAtomically(target, compact)
                 null
             }
         } catch (e: Exception) {
-            "拉取 ChineseBQB 索引失败：${e.message ?: "网络错误"}"
+            e.message ?: "网络错误"
+        }
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (target.exists()) target.delete()
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
         }
     }
 
@@ -90,15 +123,28 @@ class ChineseBqbProvider(
         val arr = root.optJSONArray("data") ?: return emptyList()
         val kw = keyword.lowercase()
         val matched = ArrayList<MediaItem>()
+
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            val path = obj.optString("path", "")
-            if (path.isEmpty()) continue
-            if (kw.isNotEmpty() && !path.lowercase().contains(kw)) continue
-            val rawUrl = buildRawUrl(path)
-            val finalUrl = if (proxy.isNotEmpty()) "$proxy/$rawUrl" else rawUrl
-            val title = path.substringAfterLast('/')
-            matched.add(MediaItem(finalUrl, title, SOURCE_ID))
+            val searchText = obj.optString("q", "")
+            val title = obj.optString("t", "")
+            val rawUrl = obj.optString("u", "")
+            val rawThumb = obj.optString("th", "").takeIf { it.isNotEmpty() }
+            if (rawUrl.isEmpty()) continue
+
+            if (kw.isNotEmpty() && !searchText.lowercase().contains(kw) && !title.lowercase().contains(kw)) {
+                continue
+            }
+
+            // 仅对 raw.githubusercontent.com 应用用户加速代理前缀
+            val finalUrl = if (proxy.isNotEmpty() && rawUrl.startsWith("https://raw.githubusercontent.com/")) {
+                "$proxy/$rawUrl"
+            } else rawUrl
+            val finalThumb = rawThumb?.let { th ->
+                if (proxy.isNotEmpty() && th.startsWith("https://raw.githubusercontent.com/")) "$proxy/$th" else th
+            }
+            val animated = obj.optBoolean("a", finalUrl.lowercase().endsWith(".gif"))
+            matched.add(MediaItem(finalUrl, title.ifEmpty { "表情" }, SOURCE_ID, isGifHint = animated, thumbUrl = finalThumb))
             if (matched.size >= 160) break
         }
         val pageSize = 36
@@ -109,13 +155,49 @@ class ChineseBqbProvider(
 
     companion object {
         const val SOURCE_ID = "chinesebqb"
-        private const val INDEX_CACHE_PATH = "media_index/chinesebqb_tree_v2.json"
+        private const val INDEX_CACHE_PATH = "media_index/chinesebqb_catalog_v3.json"
+        const val OFFICIAL_BASE_URL = "https://zhaoolee.com/ChineseBQB/"
+        const val OFFICIAL_SEARCH_JSON_URL = "https://zhaoolee.com/ChineseBQB/catalog/search.json"
         const val GITHUB_TREE_API_URL =
             "https://api.github.com/repos/zhaoolee/ChineseBQB/git/trees/master?recursive=1"
         private const val RAW_BASE_URL =
             "https://raw.githubusercontent.com/zhaoolee/ChineseBQB/master/"
         private val IMAGE_EXTS = setOf("gif", "png", "jpg", "jpeg", "webp")
 
+        /**
+         * 解析官方 https://zhaoolee.com/ChineseBQB/catalog/search.json 数组为精简本地索引。
+         */
+        fun buildCompactIndexFromOfficialSearch(searchJson: String): String? {
+            val arr = runCatching { JSONArray(searchJson) }.getOrNull() ?: return null
+            val data = JSONArray()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val src = item.optString("src", "").trimStart('/')
+                if (src.isEmpty()) continue
+                val thumb = item.optString("thumb", "").trimStart('/')
+                val label = item.optString("label", "")
+                val name = item.optString("name", "")
+                val catTitle = item.optString("categoryTitle", "")
+                val folder = item.optString("folder", "")
+                val animated = item.optBoolean("animated", src.lowercase().endsWith(".gif"))
+                val searchText = "$catTitle $folder $label $name".trim()
+
+                data.put(
+                    JSONObject()
+                        .put("u", OFFICIAL_BASE_URL + src)
+                        .put("th", if (thumb.isNotEmpty()) OFFICIAL_BASE_URL + thumb else "")
+                        .put("t", label.ifEmpty { name }.ifEmpty { catTitle })
+                        .put("q", searchText)
+                        .put("a", animated)
+                )
+            }
+            if (data.length() == 0) return null
+            return JSONObject().put("data", data).toString()
+        }
+
+        /**
+         * 备用方案：解析 GitHub Trees API 全量文件树为同一精简格式。
+         */
         fun buildCompactIndexFromGitTree(treeJson: String): String? {
             val root = runCatching { JSONObject(treeJson) }.getOrNull() ?: return null
             val tree = root.optJSONArray("tree") ?: return null
@@ -126,7 +208,15 @@ class ChineseBqbProvider(
                 val path = node.optString("path", "")
                 val ext = path.substringAfterLast('.', "").lowercase()
                 if (ext !in IMAGE_EXTS) continue
-                data.put(JSONObject().put("path", path))
+                val title = path.substringAfterLast('/')
+                data.put(
+                    JSONObject()
+                        .put("u", buildRawUrl(path))
+                        .put("th", "")
+                        .put("t", title)
+                        .put("q", path)
+                        .put("a", ext == "gif")
+                )
             }
             if (data.length() == 0) return null
             return JSONObject().put("data", data).toString()

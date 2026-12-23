@@ -336,7 +336,7 @@ class MediaSearchPanelView(context: Context) : LinearLayout(context) {
                     }
                 }
                 val req = ImageRequest.Builder(context)
-                    .data(item.url)
+                    .data(item.thumbUrl ?: item.url)
                     .size(240, 240)
                     .target(iv)
                     .build()

@@ -38,6 +38,28 @@ class ChineseBqbAndUpdaterTest {
     }
 
     @Test
+    fun buildCompactIndexFromOfficialSearch_parsesSrcThumbAndMetadata() {
+        val sample = """
+            [
+              {
+                "name": "斗图之王00002.gif",
+                "label": "斗图之王00002",
+                "src": "media/abc.gif",
+                "thumb": "thumbs/abc.webp",
+                "animated": true,
+                "categoryTitle": "斗图之王",
+                "folder": "斗图之王BQB"
+              }
+            ]
+        """.trimIndent()
+        val compact = ChineseBqbProvider.buildCompactIndexFromOfficialSearch(sample)
+        assertNotNull(compact)
+        assertTrue(compact!!.contains("https://zhaoolee.com/ChineseBQB/media/abc.gif"))
+        assertTrue(compact.contains("https://zhaoolee.com/ChineseBQB/thumbs/abc.webp"))
+        assertTrue(compact.contains("斗图之王"))
+    }
+
+    @Test
     fun isNewerVersion_comparesSemVerAccurately() {
         assertTrue(AppUpdater.isNewerVersion("v1.0.0", "0.4.0"))
         assertTrue(AppUpdater.isNewerVersion("v0.10.0", "0.9.9"))
