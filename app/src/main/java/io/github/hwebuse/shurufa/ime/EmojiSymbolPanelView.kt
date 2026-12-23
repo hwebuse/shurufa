@@ -248,12 +248,12 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
         backspaceRepeat = null
     }
 
-    private inner class SymbolGridCanvas(ctx: Context) : android.view.View(ctx) {
-        private data class Cell(val text: String, val rect: RectF)
+    private data class GridCell(val text: String, val rect: RectF)
 
+    private inner class SymbolGridCanvas(ctx: Context) : android.view.View(ctx) {
         private var items: List<String> = emptyList()
         private var isEmojiMode = true
-        private val cells = ArrayList<Cell>()
+        private val cells = ArrayList<GridCell>()
         private var scrollYOffset = 0f
         private var contentHeight = 0f
         private var downY = 0f
@@ -307,7 +307,7 @@ class EmojiSymbolPanelView(context: Context) : LinearLayout(context) {
                 val c = i % cols
                 val left = pad + c * cellW
                 val top = pad + r * cellH
-                cells.add(Cell(sym, RectF(left, top, left + cellW, top + cellH)))
+                cells.add(GridCell(sym, RectF(left, top, left + cellW, top + cellH)))
             }
             val rows = (items.size + cols - 1) / cols
             contentHeight = pad * 2f + rows * cellH
