@@ -96,8 +96,12 @@ object DomainWhitelist {
 
     fun extractHost(urlString: String?): String? {
         if (urlString.isNullOrBlank()) return null
+        // 模板占位符 {query} / {page} 在 RFC 2396 URI 中属于非法字符，解析域名前先替换
+        val sanitized = urlString.trim()
+            .replace("{query}", "q")
+            .replace("{page}", "1")
         return runCatching {
-            URI(urlString.trim()).host?.lowercase()?.trimEnd('.')
+            URI(sanitized).host?.lowercase()?.trimEnd('.')
         }.getOrNull()
     }
 
