@@ -91,6 +91,20 @@ class ShurufaInputMethodService :
     /** 横屏不弹遮挡聊天的全屏白框 */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    /** 确保系统仅将键盘实际高度区域视为可触摸/遮挡区，上方内容完全可见可点 */
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val root = rootView ?: return
+        if (root.height > 0 && !isFullscreenMode) {
+            val loc = IntArray(2)
+            root.getLocationInWindow(loc)
+            val top = loc[1].coerceAtLeast(0)
+            outInsets.contentTopInsets = top
+            outInsets.visibleTopInsets = top
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
+        }
+    }
+
     override fun onCreateInputView(): View {
         val root = KeyboardRootView(this)
         rootView = root

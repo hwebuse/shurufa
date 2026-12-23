@@ -38,6 +38,17 @@ class KeyPopupOverlayView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // 防御性约束：非 EXACTLY 模式下不自行撑大父容器高度
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(widthMeasureSpec)
+        } else 0
+        val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(heightMeasureSpec)
+        } else 0
+        setMeasuredDimension(w, h)
+    }
+
     fun applyPalette(palette: KeyboardPalette) {
         this.palette = palette
         invalidate()

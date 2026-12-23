@@ -70,6 +70,11 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         contentDescription = "退出单手模式"
     }
     private val bottomSpacer = View(context)
+    private val mainColumn = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        clipChildren = false
+        clipToPadding = false
+    }
 
     private var palette: KeyboardPalette = KeyboardPalette.fromContext(context)
     private var config: ImeConfig = ImeConfig()
@@ -123,11 +128,6 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
             LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
 
-        val mainColumn = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            clipChildren = false
-            clipToPadding = false
-        }
         mainColumn.addView(
             toolbarView,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -143,15 +143,15 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
 
         addView(
             mainColumn,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         )
         addView(
             popupOverlay,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         )
         addView(
             candidateMenuOverlay,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
         )
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
@@ -165,6 +165,35 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         }
 
         applyPalette(palette)
+    }
+
+    /**
+     * 关键修复：FrameLayout 默认在 AT_MOST 下测量 MATCH_PARENT 透明浮层时会撑满整屏，
+     * 导致键盘被顶到屏幕上方。这里强制以 mainColumn 真实高度作为根容器高度，
+     * 再把浮层精确约束到键盘区域内。
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val totalWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val innerWidth = (totalWidth - paddingLeft - paddingRight).coerceAtLeast(0)
+        val innerWSpec = MeasureSpec.makeMeasureSpec(innerWidth, MeasureSpec.EXACTLY)
+
+        val hMode = MeasureSpec.getMode(heightMeasureSpec)
+        val availH = (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+        val mainHSpec = if (hMode == MeasureSpec.UNSPECIFIED) {
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        } else {
+            MeasureSpec.makeMeasureSpec(availH, MeasureSpec.AT_MOST)
+        }
+
+        mainColumn.measure(innerWSpec, mainHSpec)
+        val measuredMainH = mainColumn.measuredHeight
+        val overlayHSpec = MeasureSpec.makeMeasureSpec(measuredMainH, MeasureSpec.EXACTLY)
+
+        popupOverlay.measure(innerWSpec, overlayHSpec)
+        candidateMenuOverlay.measure(innerWSpec, overlayHSpec)
+
+        val totalHeight = measuredMainH + paddingTop + paddingBottom
+        setMeasuredDimension(totalWidth, totalHeight)
     }
 
     fun applyPalette(palette: KeyboardPalette) {
