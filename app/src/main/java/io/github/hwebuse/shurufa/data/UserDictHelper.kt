@@ -1,0 +1,220 @@
+package io.github.hwebuse.shurufa.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import io.github.hwebuse.shurufa.engine.UserFreqRecord
+
+/**
+ * 可写用户词频与自定义短语库（user_dict.db，与只读 base_dict.db 物理隔离）。
+ * 内建 updated_ts 与 deleted 软删除字段，为阶段 5 GitHub 私有仓智能合并同步留好数据结构。
+ */
+class UserDictHelper(context: Context) : SQLiteOpenHelper(
+    context.applicationContext,
+    DB_NAME,
+    null,
+    DB_VERSION
+) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS user_freq (
+                mode TEXT NOT NULL,
+                code TEXT NOT NULL,
+                word TEXT NOT NULL,
+                freq INTEGER NOT NULL DEFAULT 1,
+                last_used_ts INTEGER NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                updated_ts INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (mode, code, word)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_user_freq_lookup ON user_freq(mode, code, deleted)"
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS custom_phrases (
+                abbr TEXT PRIMARY KEY,
+                content TEXT NOT NULL,
+                updated_ts INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        onCreate(db)
+    }
+
+    fun recordCommit(mode: String, code: String, word: String, nowMs: Long = System.currentTimeMillis()) {
+        if (code.isEmpty() || word.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            var existingFreq = 0
+            var existingPinned = 0
+            db.rawQuery(
+                "SELECT freq, pinned FROM user_freq WHERE mode = ? AND code = ? AND word = ? AND deleted = 0",
+                arrayOf(mode, code, word)
+            ).use { c ->
+                if (c.moveToFirst()) {
+                    existingFreq = c.getInt(0)
+                    existingPinned = c.getInt(1)
+                }
+            }
+            val cv = ContentValues().apply {
+                put("mode", mode)
+                put("code", code)
+                put("word", word)
+                put("freq", existingFreq + 1)
+                put("last_used_ts", nowMs)
+                put("pinned", existingPinned)
+                put("updated_ts", nowMs)
+                put("deleted", 0)
+            }
+            db.insertWithOnConflict("user_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun togglePin(mode: String, code: String, word: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val db = writableDatabase
+        var curPinned = false
+        var curFreq = 0
+        var curLastUsed = nowMs
+        db.rawQuery(
+            "SELECT freq, last_used_ts, pinned FROM user_freq WHERE mode = ? AND code = ? AND word = ? AND deleted = 0",
+            arrayOf(mode, code, word)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                curFreq = c.getInt(0)
+                curLastUsed = c.getLong(1)
+                curPinned = c.getInt(2) != 0
+            }
+        }
+        val nextPinned = !curPinned
+        val cv = ContentValues().apply {
+            put("mode", mode)
+            put("code", code)
+            put("word", word)
+            put("freq", curFreq.coerceAtLeast(1))
+            put("last_used_ts", curLastUsed)
+            put("pinned", if (nextPinned) 1 else 0)
+            put("updated_ts", nowMs)
+            put("deleted", 0)
+        }
+        db.insertWithOnConflict("user_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+        return nextPinned
+    }
+
+    /**
+     * 软删除自造词 / 重置词频（置 deleted=1、freq=0、pinned=0，便于阶段 5 同步不回弹）。
+     */
+    fun deleteOrReset(mode: String, code: String, word: String, nowMs: Long = System.currentTimeMillis()) {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("mode", mode)
+            put("code", code)
+            put("word", word)
+            put("freq", 0)
+            put("last_used_ts", 0L)
+            put("pinned", 0)
+            put("updated_ts", nowMs)
+            put("deleted", 1)
+        }
+        db.insertWithOnConflict("user_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun queryExact(modes: List<String>, code: String): List<UserFreqRecord> {
+        if (modes.isEmpty()) return emptyList()
+        val placeholders = modes.joinToString(",") { "?" }
+        val args = (modes + code).toTypedArray()
+        val out = ArrayList<UserFreqRecord>()
+        readableDatabase.rawQuery(
+            "SELECT mode, code, word, freq, last_used_ts, pinned, updated_ts, deleted " +
+                "FROM user_freq WHERE mode IN ($placeholders) AND code = ? AND deleted = 0",
+            args
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(readRecord(c))
+            }
+        }
+        return out
+    }
+
+    fun queryPrefix(modes: List<String>, prefix: String, limit: Int = 20): List<UserFreqRecord> {
+        if (modes.isEmpty()) return emptyList()
+        val upper = BaseDictHelper.exclusiveUpperBound(prefix) ?: return emptyList()
+        val placeholders = modes.joinToString(",") { "?" }
+        val args = (modes + listOf(prefix, upper, limit.toString())).toTypedArray()
+        val out = ArrayList<UserFreqRecord>()
+        readableDatabase.rawQuery(
+            "SELECT mode, code, word, freq, last_used_ts, pinned, updated_ts, deleted " +
+                "FROM user_freq WHERE mode IN ($placeholders) AND code > ? AND code < ? AND deleted = 0 " +
+                "ORDER BY pinned DESC, freq DESC, last_used_ts DESC LIMIT ?",
+            args
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(readRecord(c))
+            }
+        }
+        return out
+    }
+
+    fun queryCustomPhrases(abbr: String): List<String> {
+        val out = ArrayList<String>()
+        readableDatabase.rawQuery(
+            "SELECT content FROM custom_phrases WHERE abbr = ? AND deleted = 0",
+            arrayOf(abbr)
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(c.getString(0))
+            }
+        }
+        return out
+    }
+
+    fun countActiveEntries(): Int {
+        readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM user_freq WHERE deleted = 0",
+            null
+        ).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    fun clearAllUserFreq(nowMs: Long = System.currentTimeMillis()) {
+        val cv = ContentValues().apply {
+            put("freq", 0)
+            put("pinned", 0)
+            put("last_used_ts", 0L)
+            put("updated_ts", nowMs)
+            put("deleted", 1)
+        }
+        writableDatabase.update("user_freq", cv, "deleted = 0", null)
+    }
+
+    private fun readRecord(c: android.database.Cursor): UserFreqRecord = UserFreqRecord(
+        mode = c.getString(0),
+        code = c.getString(1),
+        word = c.getString(2),
+        freq = c.getInt(3),
+        lastUsedTs = c.getLong(4),
+        pinned = c.getInt(5) != 0,
+        updatedTs = c.getLong(6),
+        deleted = c.getInt(7) != 0
+    )
+
+    companion object {
+        private const val DB_NAME = "user_dict.db"
+        private const val DB_VERSION = 1
+    }
+}

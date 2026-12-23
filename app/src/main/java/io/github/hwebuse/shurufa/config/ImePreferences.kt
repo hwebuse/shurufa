@@ -2,6 +2,8 @@ package io.github.hwebuse.shurufa.config
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.hwebuse.shurufa.engine.InputMode
+import io.github.hwebuse.shurufa.engine.QueryOptions
 import io.github.hwebuse.shurufa.ime.SwipeSymbolMap
 
 enum class OneHandMode(val value: Int, val label: String) {
@@ -26,8 +28,24 @@ data class ImeConfig(
     val oneHandMode: OneHandMode = OneHandMode.OFF,
     val chineseMode: Boolean = true,
     val traditionalMode: Boolean = false,
+    val inputMode: InputMode = InputMode.MIXED,
+    val protectLevel1ShortCode: Boolean = true,
+    val protectLevel2ShortCode: Boolean = false,
+    val autoCommit4Code: Boolean = true,
+    val pushCommit5Code: Boolean = true,
+    val showWubiReverseHint: Boolean = true,
     val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default()
-)
+) {
+    fun toQueryOptions(): QueryOptions = QueryOptions(
+        mode = inputMode,
+        protectLevel1 = protectLevel1ShortCode,
+        protectLevel2 = protectLevel2ShortCode,
+        autoCommit4Code = autoCommit4Code,
+        pushCommit5Code = pushCommit5Code,
+        showWubiReverseHint = showWubiReverseHint,
+        traditionalMode = traditionalMode
+    )
+}
 
 /**
  * 本地偏好设置管理（阶段 1 仅含键盘外观、手势与 MIUI 适配参数，无任何敏感信息）。
@@ -48,6 +66,12 @@ class ImePreferences(context: Context) {
         oneHandMode = OneHandMode.fromValue(prefs.getInt(KEY_ONE_HAND_MODE, OneHandMode.OFF.value)),
         chineseMode = prefs.getBoolean(KEY_CHINESE_MODE, true),
         traditionalMode = prefs.getBoolean(KEY_TRADITIONAL_MODE, false),
+        inputMode = InputMode.fromValue(prefs.getInt(KEY_INPUT_MODE, InputMode.MIXED.value)),
+        protectLevel1ShortCode = prefs.getBoolean(KEY_PROTECT_L1, true),
+        protectLevel2ShortCode = prefs.getBoolean(KEY_PROTECT_L2, false),
+        autoCommit4Code = prefs.getBoolean(KEY_AUTO_COMMIT_4, true),
+        pushCommit5Code = prefs.getBoolean(KEY_PUSH_COMMIT_5, true),
+        showWubiReverseHint = prefs.getBoolean(KEY_SHOW_WUBI_HINT, true),
         swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null))
     )
 
@@ -81,6 +105,24 @@ class ImePreferences(context: Context) {
     fun setTraditionalMode(value: Boolean) =
         prefs.edit().putBoolean(KEY_TRADITIONAL_MODE, value).apply()
 
+    fun setInputMode(mode: InputMode) =
+        prefs.edit().putInt(KEY_INPUT_MODE, mode.value).apply()
+
+    fun setProtectLevel1ShortCode(value: Boolean) =
+        prefs.edit().putBoolean(KEY_PROTECT_L1, value).apply()
+
+    fun setProtectLevel2ShortCode(value: Boolean) =
+        prefs.edit().putBoolean(KEY_PROTECT_L2, value).apply()
+
+    fun setAutoCommit4Code(value: Boolean) =
+        prefs.edit().putBoolean(KEY_AUTO_COMMIT_4, value).apply()
+
+    fun setPushCommit5Code(value: Boolean) =
+        prefs.edit().putBoolean(KEY_PUSH_COMMIT_5, value).apply()
+
+    fun setShowWubiReverseHint(value: Boolean) =
+        prefs.edit().putBoolean(KEY_SHOW_WUBI_HINT, value).apply()
+
     fun setSwipeSymbolOverride(key: Char, symbol: String) {
         val updated = load().swipeSymbolMap.withOverride(key, symbol)
         prefs.edit().putString(KEY_SWIPE_OVERRIDES, updated.serializeOverrides()).apply()
@@ -110,6 +152,12 @@ class ImePreferences(context: Context) {
         private const val KEY_ONE_HAND_MODE = "one_hand_mode"
         private const val KEY_CHINESE_MODE = "chinese_mode"
         private const val KEY_TRADITIONAL_MODE = "traditional_mode"
+        private const val KEY_INPUT_MODE = "input_mode"
+        private const val KEY_PROTECT_L1 = "protect_level1_short_code"
+        private const val KEY_PROTECT_L2 = "protect_level2_short_code"
+        private const val KEY_AUTO_COMMIT_4 = "auto_commit_4_code"
+        private const val KEY_PUSH_COMMIT_5 = "push_commit_5_code"
+        private const val KEY_SHOW_WUBI_HINT = "show_wubi_reverse_hint"
         private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"
     }
 }

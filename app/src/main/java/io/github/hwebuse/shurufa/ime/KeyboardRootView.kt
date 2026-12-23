@@ -35,7 +35,9 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
     val toolbarView = ToolbarView(context)
     val qwertyView = QwertyKeyboardView(context)
     val numericView = NumericKeyboardView(context)
+    val candidatePanelView = CandidatePanelView(context)
     val popupOverlay = KeyPopupOverlayView(context)
+    val candidateMenuOverlay = CandidateMenuOverlayView(context)
 
     private val density = resources.displayMetrics.density
     private val keyboardPanel = LinearLayout(context).apply {
@@ -93,6 +95,11 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
             numericView,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
+        candidatePanelView.visibility = View.GONE
+        keyboardPanel.addView(
+            candidatePanelView,
+            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
 
         val sideBtnLp = LinearLayout.LayoutParams(
             LayoutParams.MATCH_PARENT,
@@ -142,6 +149,10 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
             popupOverlay,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         )
+        addView(
+            candidateMenuOverlay,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
 
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
@@ -162,7 +173,9 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         toolbarView.applyPalette(palette)
         qwertyView.applyPalette(palette)
         numericView.applyPalette(palette)
+        candidatePanelView.applyPalette(palette)
         popupOverlay.applyPalette(palette)
+        candidateMenuOverlay.applyPalette(palette)
         flipSideBtn.setTextColor(palette.keyText)
         exitOneHandBtn.setTextColor(palette.keyText)
         sideRail.setBackgroundColor(palette.toolbarBg)
@@ -176,8 +189,16 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
         applyInsetsAndPadding()
     }
 
-    fun showLayout(mode: InputFieldClassifier.LayoutMode) {
+    fun showLayout(mode: InputFieldClassifier.LayoutMode, candidatesExpanded: Boolean = false) {
         popupOverlay.hide()
+        if (candidatesExpanded) {
+            qwertyView.cancelActiveTouches()
+            qwertyView.visibility = View.GONE
+            numericView.visibility = View.GONE
+            candidatePanelView.visibility = View.VISIBLE
+            return
+        }
+        candidatePanelView.visibility = View.GONE
         when (mode) {
             InputFieldClassifier.LayoutMode.QWERTY -> {
                 qwertyView.visibility = View.VISIBLE

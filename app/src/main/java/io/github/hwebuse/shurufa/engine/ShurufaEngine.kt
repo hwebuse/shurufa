@@ -1,0 +1,378 @@
+package io.github.hwebuse.shurufa.engine
+
+import android.content.Context
+import io.github.hwebuse.shurufa.data.BaseDictHelper
+import io.github.hwebuse.shurufa.data.UserDictHelper
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Shurufa 核心离线输入引擎（动静双库 + 五拼混输 + 动态调频 + 自造词 + OpenCC 简繁）。
+ * 严守隐私红线：全程 100% 本地 SQLite，零联网；密码框熔断期间上层不会调用本引擎查询或写入。
+ */
+class ShurufaEngine(context: Context) {
+
+    private val appContext = context.applicationContext
+    val baseDict = BaseDictHelper(appContext)
+    val userDict = UserDictHelper(appContext)
+    val openCc = OpenCcConverter()
+
+    private val warmedUp = AtomicBoolean(false)
+    private val wubiHintCache = object : LinkedHashMap<String, String>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 1024
+    }
+
+    fun warmUp() {
+        if (warmedUp.get()) return
+        baseDict.ensureOpen()
+        // 触发可写库建表
+        userDict.readableDatabase
+        if (!openCc.isLoaded) {
+            runCatching {
+                appContext.assets.open("opencc/STPhrases.txt").use { phrases ->
+                    appContext.assets.open("opencc/STCharacters.txt").use { chars ->
+                        openCc.loadFromStreams(phrases, chars)
+                    }
+                }
+            }
+        }
+        warmedUp.set(true)
+    }
+
+    fun close() {
+        baseDict.close()
+        userDict.close()
+    }
+
+    fun query(rawCodeInput: String, options: QueryOptions): LookupResult {
+        val rawCode = rawCodeInput.lowercase()
+        if (rawCode.isEmpty()) {
+            return LookupResult(rawCode = "", displayComposing = "", candidates = emptyList())
+        }
+
+        val collected = ArrayList<Candidate>(64)
+        val userExactMap = HashMap<String, UserFreqRecord>()
+
+        val modesForUser = when (options.mode) {
+            InputMode.WUBI -> listOf("wubi")
+            InputMode.PINYIN -> listOf("pinyin")
+            InputMode.MIXED -> listOf("wubi", "pinyin")
+        }
+        val exactUsers = userDict.queryExact(modesForUser, rawCode)
+        for (rec in exactUsers) {
+            userExactMap["${rec.mode}:${rec.word}"] = rec
+        }
+
+        // 0. 自定义快捷短语命中
+        for (phrase in userDict.queryCustomPhrases(rawCode)) {
+            collected.add(
+                Candidate(
+                    word = phrase,
+                    displayWord = formatDisplay(phrase, options.traditionalMode),
+                    code = rawCode,
+                    matchedMode = "wubi",
+                    pinned = true,
+                    source = CandidateSource.USER_PHRASE,
+                    isUserCreated = true
+                )
+            )
+        }
+
+        // 1. 五笔检索（混输模式下：z 在首位优先走全拼；第 2~4 位触发五笔万能通配）
+        val wubiWildcardAllowed = when (options.mode) {
+            InputMode.WUBI -> rawCode.length <= 4 && 'z' in rawCode
+            InputMode.MIXED -> rawCode.length in 2..4 && rawCode[0] != 'z' && 'z' in rawCode
+            InputMode.PINYIN -> false
+        }
+
+        var wubiExactCount = 0
+        if (options.mode != InputMode.PINYIN && rawCode.length <= 4) {
+            if (wubiWildcardAllowed) {
+                val rows = baseDict.queryWubiWildcard(rawCode, 40)
+                for (r in rows) {
+                    val u = userExactMap["wubi:${r.word}"]
+                    collected.add(
+                        Candidate(
+                            word = r.word,
+                            displayWord = formatDisplay(r.word, options.traditionalMode),
+                            code = r.code,
+                            matchedMode = "wubi",
+                            wubiHint = if (options.showWubiReverseHint) r.code else null,
+                            baseWeight = r.weight,
+                            userFreq = u?.freq ?: 0,
+                            lastUsedTs = u?.lastUsedTs ?: 0L,
+                            pinned = u?.pinned ?: false,
+                            source = CandidateSource.WUBI_WILDCARD
+                        )
+                    )
+                }
+            } else if ('z' !in rawCode) {
+                val exactRows = baseDict.queryWubiExact(rawCode, 45)
+                wubiExactCount = exactRows.size
+                val seenWubi = HashSet<String>(exactRows.size)
+                for (r in exactRows) {
+                    seenWubi.add(r.word)
+                    val u = userExactMap["wubi:${r.word}"]
+                    collected.add(
+                        Candidate(
+                            word = r.word,
+                            displayWord = formatDisplay(r.word, options.traditionalMode),
+                            code = r.code,
+                            matchedMode = "wubi",
+                            baseWeight = r.weight,
+                            userFreq = u?.freq ?: 0,
+                            lastUsedTs = u?.lastUsedTs ?: 0L,
+                            pinned = u?.pinned ?: false,
+                            source = CandidateSource.WUBI_EXACT
+                        )
+                    )
+                }
+                // 补充五笔用户自造词（不在基础词库中的）
+                for (u in exactUsers) {
+                    if (u.mode == "wubi" && u.word !in seenWubi) {
+                        collected.add(
+                            Candidate(
+                                word = u.word,
+                                displayWord = formatDisplay(u.word, options.traditionalMode),
+                                code = u.code,
+                                matchedMode = "wubi",
+                                userFreq = u.freq,
+                                lastUsedTs = u.lastUsedTs,
+                                pinned = u.pinned,
+                                source = CandidateSource.WUBI_EXACT,
+                                isUserCreated = true
+                            )
+                        )
+                        wubiExactCount++
+                    }
+                }
+                // 编码未满 4 码时补充少量五笔前缀预测
+                if (rawCode.length in 2..3 && exactRows.size < 12) {
+                    val prefixRows = baseDict.queryWubiPrefix(rawCode, 16)
+                    for (r in prefixRows) {
+                        if (r.word in seenWubi) continue
+                        collected.add(
+                            Candidate(
+                                word = r.word,
+                                displayWord = formatDisplay(r.word, options.traditionalMode),
+                                code = r.code,
+                                matchedMode = "wubi",
+                                wubiHint = r.code,
+                                baseWeight = r.weight,
+                                source = CandidateSource.WUBI_PREFIX
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. 全拼检索（精确 + 声母简拼 + 前缀补全）
+        if (options.mode != InputMode.WUBI) {
+            val seenPy = HashSet<String>()
+            val pyExactRows = baseDict.queryPinyinExact(rawCode, 50)
+            for (r in pyExactRows) {
+                seenPy.add(r.word)
+                val u = userExactMap["pinyin:${r.word}"]
+                collected.add(
+                    Candidate(
+                        word = r.word,
+                        displayWord = formatDisplay(r.word, options.traditionalMode),
+                        code = r.code,
+                        matchedMode = "pinyin",
+                        wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(r.word) else null,
+                        baseWeight = r.weight,
+                        userFreq = u?.freq ?: 0,
+                        lastUsedTs = u?.lastUsedTs ?: 0L,
+                        pinned = u?.pinned ?: false,
+                        source = CandidateSource.PINYIN_EXACT
+                    )
+                )
+            }
+            // 用户自造拼音词
+            for (u in exactUsers) {
+                if (u.mode == "pinyin" && u.word !in seenPy) {
+                    seenPy.add(u.word)
+                    collected.add(
+                        Candidate(
+                            word = u.word,
+                            displayWord = formatDisplay(u.word, options.traditionalMode),
+                            code = u.code,
+                            matchedMode = "pinyin",
+                            wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(u.word) else null,
+                            userFreq = u.freq,
+                            lastUsedTs = u.lastUsedTs,
+                            pinned = u.pinned,
+                            source = CandidateSource.PINYIN_EXACT,
+                            isUserCreated = true
+                        )
+                    )
+                }
+            }
+            // 声母简拼（如 nh -> 你好, zg -> 中国）
+            if (rawCode.length in 2..6) {
+                val abbrRows = baseDict.queryPinyinAbbr(rawCode, 20)
+                for (r in abbrRows) {
+                    if (r.word in seenPy) continue
+                    seenPy.add(r.word)
+                    val u = userExactMap["pinyin:${r.word}"]
+                    collected.add(
+                        Candidate(
+                            word = r.word,
+                            displayWord = formatDisplay(r.word, options.traditionalMode),
+                            code = r.code,
+                            matchedMode = "pinyin",
+                            wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(r.word) else null,
+                            baseWeight = r.weight,
+                            userFreq = u?.freq ?: 0,
+                            lastUsedTs = u?.lastUsedTs ?: 0L,
+                            pinned = u?.pinned ?: false,
+                            source = CandidateSource.PINYIN_ABBR
+                        )
+                    )
+                }
+            }
+            // 全拼前缀补全（确保打 nih 或 zhon 时就能实时预选候选词）
+            if (rawCode.length >= 2 && pyExactRows.size < 16) {
+                val prefixRows = baseDict.queryPinyinPrefix(rawCode, 18)
+                for (r in prefixRows) {
+                    if (r.word in seenPy) continue
+                    seenPy.add(r.word)
+                    collected.add(
+                        Candidate(
+                            word = r.word,
+                            displayWord = formatDisplay(r.word, options.traditionalMode),
+                            code = r.code,
+                            matchedMode = "pinyin",
+                            wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(r.word) else null,
+                            baseWeight = r.weight,
+                            source = CandidateSource.PINYIN_PREFIX
+                        )
+                    )
+                }
+            }
+            // 补充单字/词前缀的用户词频
+            val prefixUsers = userDict.queryPrefix(listOf("pinyin"), rawCode, 10)
+            for (u in prefixUsers) {
+                if (u.word in seenPy) continue
+                collected.add(
+                    Candidate(
+                        word = u.word,
+                        displayWord = formatDisplay(u.word, options.traditionalMode),
+                        code = u.code,
+                        matchedMode = "pinyin",
+                        wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(u.word) else null,
+                        userFreq = u.freq,
+                        lastUsedTs = u.lastUsedTs,
+                        pinned = u.pinned,
+                        source = CandidateSource.PINYIN_PREFIX,
+                        isUserCreated = true
+                    )
+                )
+            }
+        }
+
+        val ranked = CandidateRanker.rank(rawCode, collected, options)
+
+        // 防冲突四码自动上屏判定（SPEC.md 3.2）：
+        // 仅满 4 码、非纯拼音、无 z 通配、五笔精确唯一命中，且该 4 码不是合法拼音音节或前缀时才自动上屏
+        val autoCommit = if (
+            options.mode != InputMode.PINYIN &&
+            options.autoCommit4Code &&
+            rawCode.length == 4 &&
+            'z' !in rawCode &&
+            wubiExactCount == 1 &&
+            ranked.isNotEmpty()
+        ) {
+            val conflictWithPinyin = options.mode == InputMode.MIXED &&
+                (PinyinSegmenter.isValidPinyinOrPrefix(rawCode) || baseDict.hasPinyinExactOrPrefix(rawCode))
+            if (!conflictWithPinyin && ranked[0].source == CandidateSource.WUBI_EXACT) {
+                ranked[0]
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
+        val displayComposing = if (options.mode == InputMode.WUBI) {
+            rawCode
+        } else if (PinyinSegmenter.isValidPinyinOrPrefix(rawCode)) {
+            PinyinSegmenter.segmentForDisplay(rawCode)
+        } else {
+            rawCode
+        }
+
+        return LookupResult(
+            rawCode = rawCode,
+            displayComposing = displayComposing,
+            candidates = ranked,
+            autoCommitCandidate = autoCommit
+        )
+    }
+
+    /**
+     * 判断第 5 键是否触发五码顶字上屏。
+     */
+    fun shouldPushCommitOnFifthKey(
+        currentComposing: String,
+        nextChar: Char,
+        options: QueryOptions
+    ): Boolean {
+        if (options.mode == InputMode.PINYIN || !options.pushCommit5Code) return false
+        if (currentComposing.length != 4) return false
+        if (nextChar !in 'a'..'z') return false
+        if (options.mode == InputMode.WUBI) return true
+        val combined = currentComposing + nextChar
+        return !PinyinSegmenter.isValidPinyinOrPrefix(combined) &&
+            !baseDict.hasPinyinExactOrPrefix(combined)
+    }
+
+    fun formatDisplay(simplifiedWord: String, traditionalMode: Boolean): String =
+        if (traditionalMode && openCc.isLoaded) openCc.toTraditional(simplifiedWord) else simplifiedWord
+
+    fun recordSelection(candidate: Candidate) {
+        // 底层词频始终按简体统一累计
+        userDict.recordCommit(candidate.matchedMode, candidate.code, candidate.word)
+    }
+
+    /**
+     * 自造词自动记忆：根据连续选中的单字/短词合成 86 五笔编码与全拼编码写入 user_freq。
+     */
+    fun recordAutoPhrase(simplifiedPhrase: String) {
+        if (simplifiedPhrase.length !in 2..6) return
+        if (simplifiedPhrase.any { it.code !in 0x3400..0x9FFF }) return
+        val wubiCode = WubiCodeSynthesizer.synthesizePhraseCode(simplifiedPhrase) { ch ->
+            baseDict.lookupWubiFullCode(ch)
+        }
+        if (wubiCode != null) {
+            userDict.recordCommit("wubi", wubiCode, simplifiedPhrase)
+        }
+        val pyParts = ArrayList<String>(simplifiedPhrase.length)
+        for (ch in simplifiedPhrase) {
+            val py = baseDict.lookupPrimaryPinyinForChar(ch) ?: return
+            pyParts.add(py)
+        }
+        val pyCode = pyParts.joinToString("")
+        if (pyCode.isNotEmpty()) {
+            userDict.recordCommit("pinyin", pyCode, simplifiedPhrase)
+        }
+    }
+
+    fun togglePin(candidate: Candidate): Boolean =
+        userDict.togglePin(candidate.matchedMode, candidate.code, candidate.word)
+
+    fun deleteOrReset(candidate: Candidate) {
+        userDict.deleteOrReset(candidate.matchedMode, candidate.code, candidate.word)
+    }
+
+    private fun lookupCachedWubiHint(word: String): String? {
+        synchronized(wubiHintCache) {
+            wubiHintCache[word]?.let { return it }
+        }
+        val found = baseDict.lookupWubiHint(word) ?: return null
+        synchronized(wubiHintCache) {
+            wubiHintCache[word] = found
+        }
+        return found
+    }
+}

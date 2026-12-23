@@ -48,9 +48,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +67,15 @@ import io.github.hwebuse.shurufa.BuildConfig
 import io.github.hwebuse.shurufa.config.ImeConfig
 import io.github.hwebuse.shurufa.config.ImePreferences
 import io.github.hwebuse.shurufa.config.OneHandMode
+import io.github.hwebuse.shurufa.data.BaseDictHelper
+import io.github.hwebuse.shurufa.data.UserDictHelper
+import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.ime.HapticHelper
 import io.github.hwebuse.shurufa.ime.SwipeSymbolMap
 import io.github.hwebuse.shurufa.ui.theme.ShurufaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
@@ -136,9 +145,32 @@ private fun SettingsScreen(
     onOpenAppDetails: () -> Unit
 ) {
     var editingKey by remember { mutableStateOf<Char?>(null) }
+    var showClearUserDictDialog by remember { mutableStateOf(false) }
+    var dictSummary by remember { mutableStateOf("正在读取本地词库信息…") }
+    var userEntryCount by remember { mutableIntStateOf(0) }
     var normalTestText by remember { mutableStateOf("") }
     var passwordTestText by remember { mutableStateOf("") }
     var numberTestText by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            val base = BaseDictHelper(context)
+            val user = UserDictHelper(context)
+            val meta = base.readMetaSummary()
+            val count = user.countActiveEntries()
+            base.close()
+            user.close()
+            val wubi = meta["wubi_count"] ?: "-"
+            val py = meta["pinyin_count"] ?: "-"
+            val rev = meta["reverse_count"] ?: "-"
+            Triple("五笔86: $wubi 条 · 全拼: $py 条 · 反查: $rev 条", count, Unit)
+        }.let { (summary, count, _) ->
+            dictSummary = summary
+            userEntryCount = count
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -196,6 +228,67 @@ private fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("3. 应用详情（设省电策略为「无限制」）")
+                }
+            }
+
+            // 1.5 输入引擎与词库（86五笔 + 全拼混输 + 动态调频 + OpenCC）
+            SectionCard(title = "输入引擎与本地词库") {
+                Text("输入模式", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    InputMode.entries.forEachIndexed { idx, mode ->
+                        SegmentedButton(
+                            selected = config.inputMode == mode,
+                            onClick = { onConfigUpdate { prefs.setInputMode(mode) } },
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = idx,
+                                count = InputMode.entries.size
+                            )
+                        ) {
+                            Text(mode.label, maxLines = 1)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                SwitchRow(
+                    title = "五笔一级简码保护（25字）",
+                    subtitle = "锁定 a~y 一级简码首选位置，避免打乱盲打肌肉记忆",
+                    checked = config.protectLevel1ShortCode,
+                    onCheckedChange = { onConfigUpdate { prefs.setProtectLevel1ShortCode(it) } }
+                )
+                SwitchRow(
+                    title = "五笔二级简码保护",
+                    subtitle = "保持常用 2 码五笔基础权重首位不被调频顶掉",
+                    checked = config.protectLevel2ShortCode,
+                    onCheckedChange = { onConfigUpdate { prefs.setProtectLevel2ShortCode(it) } }
+                )
+                SwitchRow(
+                    title = "防冲突四码自动上屏",
+                    subtitle = "满 4 码、五笔唯一命中且非合法拼音前缀时才自动上屏",
+                    checked = config.autoCommit4Code,
+                    onCheckedChange = { onConfigUpdate { prefs.setAutoCommit4Code(it) } }
+                )
+                SwitchRow(
+                    title = "五码顶字上屏",
+                    subtitle = "满 4 码后按第 5 键（非拼音延续）自动上屏首选并起新码",
+                    checked = config.pushCommit5Code,
+                    onCheckedChange = { onConfigUpdate { prefs.setPushCommit5Code(it) } }
+                )
+                SwitchRow(
+                    title = "拼音候选显示 86 五笔编码反查",
+                    subtitle = "在候选字下方小字提示其五笔编码",
+                    checked = config.showWubiReverseHint,
+                    onCheckedChange = { onConfigUpdate { prefs.setShowWubiReverseHint(it) } }
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Text(dictSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("用户调频 / 自造词：$userEntryCount 条（底层统一按简体累计）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { showClearUserDictDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("清空本地用户词频与自造词")
                 }
             }
 
@@ -390,7 +483,7 @@ private fun SettingsScreen(
                 Text("版本：v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "当前阶段 1 构建未声明 INTERNET 权限，零第三方统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
+                    "当前阶段 2 构建未声明 INTERNET 权限，打字/词库/简繁转换 100% 离线，零第三方统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -408,6 +501,34 @@ private fun SettingsScreen(
             onSave = { newSymbol ->
                 onConfigUpdate { prefs.setSwipeSymbolOverride(key, newSymbol) }
                 editingKey = null
+            }
+        )
+    }
+
+    if (showClearUserDictDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearUserDictDialog = false },
+            title = { Text("确认清空用户词频？") },
+            text = { Text("将重置所有本地动态词频、置顶词与自造词（不影响只读基础词库）。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearUserDictDialog = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            val user = UserDictHelper(context)
+                            user.clearAllUserFreq()
+                            user.close()
+                        }
+                        userEntryCount = 0
+                    }
+                }) {
+                    Text("确认清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearUserDictDialog = false }) {
+                    Text("取消")
+                }
             }
         )
     }
