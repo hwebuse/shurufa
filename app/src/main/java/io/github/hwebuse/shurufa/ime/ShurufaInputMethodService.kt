@@ -843,6 +843,13 @@ class ShurufaInputMethodService :
                 prefs.setChineseMode(!config.chineseMode)
             }
 
+            override fun onShowImePicker() {
+                if (composingBuffer.isNotEmpty()) commitRawComposing()
+                clearPredictions(resetPrevWord = false)
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.showInputMethodPicker()
+            }
+
             override fun onEnterPressed() = handleEnterAction()
 
             override fun onKeyPopupShow(centerXInKeyboard: Float, topYInKeyboard: Float, label: String, highlight: Boolean) {

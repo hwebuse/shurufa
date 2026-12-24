@@ -40,6 +40,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
         fun onSwitchToNumeric()
         fun onSymbolPanelClicked()
         fun onToggleChineseMode()
+        fun onShowImePicker()
         fun onEnterPressed()
         fun onKeyPopupShow(centerXInKeyboard: Float, topYInKeyboard: Float, label: String, highlight: Boolean)
         fun onKeyPopupHide()
@@ -513,6 +514,26 @@ class QwertyKeyboardView(context: Context) : View(context) {
                 state.runnable = r
                 mainHandler.postDelayed(r, BACKSPACE_REPEAT_INITIAL_MS)
             }
+            KeyKind.LANG -> {
+                val r = Runnable {
+                    state.repeatFired = true
+                    listener?.onHapticTick()
+                    listener?.onShowImePicker()
+                }
+                state.runnable = r
+                mainHandler.postDelayed(r, LONG_PRESS_DELAY_MS)
+            }
+            KeyKind.SPACE -> {
+                val r = Runnable {
+                    if (!state.cursorDragging) {
+                        state.repeatFired = true
+                        listener?.onHapticTick()
+                        listener?.onShowImePicker()
+                    }
+                }
+                state.runnable = r
+                mainHandler.postDelayed(r, 520L)
+            }
             else -> Unit
         }
     }
@@ -589,6 +610,8 @@ class QwertyKeyboardView(context: Context) : View(context) {
                 val startSlop = 12f * density
                 val stepPx = 14f * density
                 if (!state.cursorDragging && abs(dx) >= startSlop) {
+                    state.runnable?.let(mainHandler::removeCallbacks)
+                    state.runnable = null
                     state.cursorDragging = true
                     state.cursorAnchorX = x
                     listener?.onHapticTick()
@@ -694,7 +717,11 @@ class QwertyKeyboardView(context: Context) : View(context) {
             }
             KeyKind.NUMERIC -> listener?.onSwitchToNumeric()
             KeyKind.SYMBOL -> listener?.onSymbolPanelClicked()
-            KeyKind.LANG -> listener?.onToggleChineseMode()
+            KeyKind.LANG -> {
+                if (!state.repeatFired) {
+                    listener?.onToggleChineseMode()
+                }
+            }
             KeyKind.COMMA_EXCLAM -> {
                 val out = if (state.swipeUpActive) {
                     if (effectiveChineseMode) "！" else "!"
@@ -712,7 +739,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
                 listener?.onCommitText(out)
             }
             KeyKind.SPACE -> {
-                if (!state.cursorDragging) {
+                if (!state.cursorDragging && !state.repeatFired) {
                     listener?.onCommitText(" ")
                 }
             }

@@ -15,12 +15,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -299,70 +301,98 @@ private fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(currentScroll)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
             if (selectedTab == 0) {
-            // 1. MIUI 14 / HyperOS 首次引导页（未就绪时展开；已全部就绪时折叠为单行状态条）
+            // 1. MIUI 14 / HyperOS 首次引导页（已就绪时折叠为紧凑单行状态栏，保留「切换输入法」与「省电」）
             if (imeEnabled && imeDefault) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(
-                            "✅ 已启用并设为默认输入法",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        TextButton(onClick = onOpenPowerSettings) {
-                            Text("省电策略")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "✅ 默认输入法",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = onShowImePicker,
+                                    modifier = Modifier.height(30.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                ) {
+                                    Text("切换输入法", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+                                TextButton(
+                                    onClick = onOpenPowerSettings,
+                                    modifier = Modifier.heightIn(min = 30.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("省电", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+                            }
                         }
+                        Text(
+                            "提示：打字时长按键盘「中/En」或「空格」也可随时切到其它输入法",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             } else {
                 SectionCard(title = "首次启用与 MIUI 14 省电引导") {
                     Text(
                         "状态自检：${if (imeEnabled) "✅ 已启用" else "⬜ 未启用"}  ·  ${if (imeDefault) "✅ 已设为默认" else "⬜ 未设为默认"}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        "依次完成启用与切换；红米 MIUI 14 / HyperOS 请将省电策略设为「无限制」，避免后台被系统查杀。",
-                        style = MaterialTheme.typography.bodySmall,
+                        "依次完成启用与切换；红米 MIUI 14 / HyperOS 请将省电策略设为「无限制」。",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Button(
                             onClick = onOpenImeSettings,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text(if (imeEnabled) "✓ 1. 已启用" else "1. 启用输入法", maxLines = 1)
+                            Text(if (imeEnabled) "✓ 1. 已启用" else "1. 启用输入法", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = onShowImePicker,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                         ) {
-                            Text(if (imeDefault) "✓ 2. 已默认" else "2. 切换默认", maxLines = 1)
+                            Text(if (imeDefault) "✓ 2. 已默认" else "2. 切换输入法", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     OutlinedButton(
                         onClick = onOpenPowerSettings,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(32.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                     ) {
-                        Text("3. 省电策略设为「无限制」（自动跳转 MIUI 设置）")
+                        Text("3. 省电策略设为「无限制」", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
                 }
             }
@@ -422,30 +452,36 @@ private fun SettingsScreen(
                     checked = config.nextWordPredictionEnabled,
                     onCheckedChange = { onConfigUpdate { prefs.setNextWordPredictionEnabled(it) } }
                 )
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 Text(dictSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("用户调频 / 自造词：$userEntryCount 条 · 联想学习：$nextWordCount 条 · 自定义短语：${customPhrases.size} 条", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    "造词方式：① 自动造词：连续选词输入 2~6 个汉字会自动记忆五笔/全拼编码；② 手动造词：点击下方添加「编码 → 内容」置顶短语（支持同步）。",
-                    style = MaterialTheme.typography.bodySmall,
+                    "造词：① 连选 2~6 字自动记忆；② 手动添加「编码 → 内容」置顶短语。",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = {
-                        phraseError = ""
-                        showCustomPhrasesDialog = true
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("管理自定义短语（手动造词）")
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = { showClearUserDictDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("清空本地用户词频与自造词")
+                    Button(
+                        onClick = {
+                            phraseError = ""
+                            showCustomPhrasesDialog = true
+                        },
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("自定义短语/造词", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { showClearUserDictDialog = true },
+                        modifier = Modifier.weight(1f).height(34.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text("清空词频与联想", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
                 }
             }
 
@@ -1181,14 +1217,14 @@ private fun SectionCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(5.dp))
             content()
         }
     }
@@ -1204,7 +1240,7 @@ private fun SwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
