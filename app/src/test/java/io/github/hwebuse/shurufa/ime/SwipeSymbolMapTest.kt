@@ -14,16 +14,17 @@ class SwipeSymbolMapTest {
 
         // 第一排 1-0
         assertEquals("1234567890", SwipeSymbolMap.ROW_1_KEYS.joinToString("") { map.symbolFor(it, true).orEmpty() })
-        // 第二排对齐标准 Shift 顺序：!@#$%&*()
-        assertEquals("!@#$%&*()", SwipeSymbolMap.ROW_2_KEYS.joinToString("") { map.symbolFor(it, true).orEmpty() })
-        // 第三排中文（对齐百度输入法，保留 - 和 _）
+        // 第二排对齐百度截图：～@#$%&*()（英文自动转 ~）
+        assertEquals("～@#$%&*()", SwipeSymbolMap.ROW_2_KEYS.joinToString("") { map.symbolFor(it, true).orEmpty() })
+        assertEquals("~@#$%&*()", SwipeSymbolMap.ROW_2_KEYS.joinToString("") { map.symbolFor(it, false).orEmpty() })
+        // 第三排中文（对齐百度输入法，保留 - 和 _，？移至空格右侧合一键）
         assertEquals("'", map.symbolFor('z', true))
         assertEquals("、", map.symbolFor('x', true))
         assertEquals("-", map.symbolFor('c', true))
         assertEquals("_", map.symbolFor('v', true))
         assertEquals("：", map.symbolFor('b', true))
         assertEquals("；", map.symbolFor('n', true))
-        assertEquals("？", map.symbolFor('m', true))
+        assertEquals("`", map.symbolFor('m', true))
     }
 
     @Test
@@ -35,7 +36,7 @@ class SwipeSymbolMapTest {
         assertEquals("_", map.symbolFor('v', false))
         assertEquals(":", map.symbolFor('b', false))
         assertEquals(";", map.symbolFor('n', false))
-        assertEquals("?", map.symbolFor('m', false))
+        assertEquals("`", map.symbolFor('m', false))
     }
 
     @Test
@@ -54,7 +55,7 @@ class SwipeSymbolMapTest {
         assertEquals("、", restored.symbolFor('z', true))
         assertEquals("/", restored.symbolFor('z', false))
         assertEquals("1", restored.symbolFor('q', true))
-        assertEquals("？", restored.symbolFor('m', true))
+        assertEquals("`", restored.symbolFor('m', true))
     }
 
     @Test

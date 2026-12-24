@@ -25,6 +25,7 @@ data class ImeConfig(
     val hapticDurationMs: Int = 12,
     val swipeUpThresholdDp: Int = 22,
     val showSwipeHints: Boolean = true,
+    val uppercaseKeycaps: Boolean = true,
     val showKeyPopup: Boolean = true,
     val oneHandMode: OneHandMode = OneHandMode.OFF,
     val chineseMode: Boolean = true,
@@ -89,6 +90,7 @@ class ImePreferences(context: Context) {
         hapticDurationMs = prefs.getInt(KEY_HAPTIC_MS, 12).coerceIn(5, 30),
         swipeUpThresholdDp = prefs.getInt(KEY_SWIPE_THRESHOLD_DP, 22).coerceIn(14, 40),
         showSwipeHints = prefs.getBoolean(KEY_SHOW_SWIPE_HINTS, true),
+        uppercaseKeycaps = prefs.getBoolean(KEY_UPPERCASE_KEYCAPS, true),
         showKeyPopup = prefs.getBoolean(KEY_SHOW_KEY_POPUP, true),
         oneHandMode = OneHandMode.fromValue(prefs.getInt(KEY_ONE_HAND_MODE, OneHandMode.OFF.value)),
         chineseMode = prefs.getBoolean(KEY_CHINESE_MODE, true),
@@ -129,6 +131,9 @@ class ImePreferences(context: Context) {
 
     fun setShowSwipeHints(value: Boolean) =
         prefs.edit().putBoolean(KEY_SHOW_SWIPE_HINTS, value).apply()
+
+    fun setUppercaseKeycaps(value: Boolean) =
+        prefs.edit().putBoolean(KEY_UPPERCASE_KEYCAPS, value).apply()
 
     fun setShowKeyPopup(value: Boolean) =
         prefs.edit().putBoolean(KEY_SHOW_KEY_POPUP, value).apply()
@@ -240,6 +245,7 @@ class ImePreferences(context: Context) {
         private const val KEY_HAPTIC_MS = "haptic_duration_ms"
         private const val KEY_SWIPE_THRESHOLD_DP = "swipe_up_threshold_dp"
         private const val KEY_SHOW_SWIPE_HINTS = "show_swipe_hints"
+        private const val KEY_UPPERCASE_KEYCAPS = "uppercase_keycaps"
         private const val KEY_SHOW_KEY_POPUP = "show_key_popup"
         private const val KEY_ONE_HAND_MODE = "one_hand_mode"
         private const val KEY_CHINESE_MODE = "chinese_mode"

@@ -44,6 +44,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -188,6 +190,19 @@ private fun SettingsScreen(
     onShowImePicker: () -> Unit,
     onOpenPowerSettings: () -> Unit
 ) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabTitles = remember { listOf("输入", "外观", "联网", "系统") }
+    val scrollInput = rememberScrollState()
+    val scrollLook = rememberScrollState()
+    val scrollNet = rememberScrollState()
+    val scrollSystem = rememberScrollState()
+    val currentScroll = when (selectedTab) {
+        0 -> scrollInput
+        1 -> scrollLook
+        2 -> scrollNet
+        else -> scrollSystem
+    }
+
     var editingKey by remember { mutableStateOf<Char?>(null) }
     var showClearUserDictDialog by remember { mutableStateOf(false) }
     var showAuditDialog by remember { mutableStateOf(false) }
@@ -270,47 +285,85 @@ private fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. MIUI 14 / HyperOS 首次引导页（实时检测启用与默认状态）
-            SectionCard(title = "首次启用与 MIUI 14 省电引导") {
-                Text(
-                    "状态自检：${if (imeEnabled) "✅ 已启用" else "⬜ 未启用"}  ·  ${if (imeDefault) "✅ 已设为默认" else "⬜ 未设为默认"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "依次完成启用与切换；红米 MIUI 14 / HyperOS 请将省电策略设为「无限制」，避免后台被系统查杀。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
+            TabRow(selectedTabIndex = selectedTab) {
+                tabTitles.forEachIndexed { idx, title ->
+                    Tab(
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx },
+                        text = { Text(title, fontWeight = if (selectedTab == idx) FontWeight.SemiBold else FontWeight.Normal) }
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(currentScroll)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+            if (selectedTab == 0) {
+            // 1. MIUI 14 / HyperOS 首次引导页（未就绪时展开；已全部就绪时折叠为单行状态条）
+            if (imeEnabled && imeDefault) {
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f))
                 ) {
-                    Button(
-                        onClick = onOpenImeSettings,
-                        modifier = Modifier.weight(1f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(if (imeEnabled) "✓ 1. 已启用" else "1. 启用输入法", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onShowImePicker,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(if (imeDefault) "✓ 2. 已默认" else "2. 切换默认", maxLines = 1)
+                        Text(
+                            "✅ 已启用并设为默认输入法",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        TextButton(onClick = onOpenPowerSettings) {
+                            Text("省电策略")
+                        }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = onOpenPowerSettings,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("3. 省电策略设为「无限制」（自动跳转 MIUI 设置）")
+            } else {
+                SectionCard(title = "首次启用与 MIUI 14 省电引导") {
+                    Text(
+                        "状态自检：${if (imeEnabled) "✅ 已启用" else "⬜ 未启用"}  ·  ${if (imeDefault) "✅ 已设为默认" else "⬜ 未设为默认"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "依次完成启用与切换；红米 MIUI 14 / HyperOS 请将省电策略设为「无限制」，避免后台被系统查杀。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onOpenImeSettings,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (imeEnabled) "✓ 1. 已启用" else "1. 启用输入法", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onShowImePicker,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (imeDefault) "✓ 2. 已默认" else "2. 切换默认", maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onOpenPowerSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("3. 省电策略设为「无限制」（自动跳转 MIUI 设置）")
+                    }
                 }
             }
 
@@ -396,6 +449,9 @@ private fun SettingsScreen(
                 }
             }
 
+            } // end tab 0 (输入)
+
+            if (selectedTab == 1) {
             // 2. 键盘高度与底部手势安全区实时预览
             SectionCard(title = "键盘高度与全面屏底部安全区（实时预览）") {
                 KeyboardSizePreview(
@@ -505,6 +561,12 @@ private fun SettingsScreen(
                 )
 
                 SwitchRow(
+                    title = "键帽字母常驻大写（百度风格）",
+                    subtitle = "关闭后随 Shift 状态动态切换大小写显示（不影响实际输出）",
+                    checked = config.uppercaseKeycaps,
+                    onCheckedChange = { onConfigUpdate { prefs.setUppercaseKeycaps(it) } }
+                )
+                SwitchRow(
                     title = "键帽显示上滑数字/符号提示",
                     subtitle = "关闭后键盘外观更简洁",
                     checked = config.showSwipeHints,
@@ -521,7 +583,7 @@ private fun SettingsScreen(
             // 4. 上滑符号映射自定义（参考百度输入法默认布局）
             SectionCard(title = "上滑符号映射（点击任意键帽自定义）") {
                 Text(
-                    "已对齐百度手机输入法 26 键布局（第二排 ! @ # $ % & * ( )，第三排 ' 、 - _ ： ； ？；逗号/句号位于底部右手合一键）。",
+                    "已对齐百度手机输入法 26 键布局（第二排 ～ @ # $ % & * ( )，第三排 ' 、 - _ ： ； `；空格左为「，/！」、右为「。/？」合一键）。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -550,6 +612,9 @@ private fun SettingsScreen(
                 }
             }
 
+            } // end tab 1 (外观)
+
+            if (selectedTab == 2) {
             // 5. 联网搜图 / 表情包与网络审计（阶段 4）
             SectionCard(title = "表情包搜图与网络透明审计") {
                 Text(
@@ -779,6 +844,9 @@ private fun SettingsScreen(
                 }
             }
 
+            } // end tab 2 (联网)
+
+            if (selectedTab == 3) {
             // 7. 应用内手动检查更新（阶段 5）
             SectionCard(title = "应用内检查更新（GitHub Releases）") {
                 Text(updateStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -893,7 +961,9 @@ private fun SettingsScreen(
                 )
             }
 
+            } // end tab 3 (系统)
             Spacer(Modifier.height(16.dp))
+            }
         }
     }
 
