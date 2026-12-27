@@ -18,7 +18,8 @@ enum class CandidateSource {
     PINYIN_EXACT,
     PINYIN_ABBR,
     PINYIN_PREFIX,
-    USER_PHRASE
+    USER_PHRASE,
+    DYNAMIC_TIME
 }
 
 data class UserFreqRecord(

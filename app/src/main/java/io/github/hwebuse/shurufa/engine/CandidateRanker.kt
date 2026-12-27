@@ -34,9 +34,12 @@ object CandidateRanker {
     ): List<Candidate> {
         if (candidates.isEmpty()) return emptyList()
 
+        val dynamicItems = candidates.filter { it.source == CandidateSource.DYNAMIC_TIME }
+        val normalItems = if (dynamicItems.isEmpty()) candidates else candidates.filter { it.source != CandidateSource.DYNAMIC_TIME }
+
         // 1. 先按 word 去重，优先保留五笔精确/置顶/更高基础权重的条目，并补齐 wubiHint
         val merged = LinkedHashMap<String, Candidate>()
-        for (item in candidates) {
+        for (item in normalItems) {
             val existing = merged[item.word]
             if (existing == null) {
                 merged[item.word] = item.copy(
@@ -97,6 +100,15 @@ object CandidateRanker {
             }
         }
 
+        if (dynamicItems.isNotEmpty()) {
+            val existingWords = sorted.mapTo(HashSet(sorted.size)) { it.word }
+            val uniqueDynamic = dynamicItems.filter { it.word !in existingWords }
+            if (uniqueDynamic.isNotEmpty()) {
+                val insertAt = if (sorted.isEmpty()) 0 else 1
+                sorted.addAll(insertAt, uniqueDynamic)
+            }
+        }
+
         return sorted.take(options.maxResults)
     }
 
@@ -130,6 +142,7 @@ object CandidateRanker {
                 CandidateSource.WUBI_PREFIX -> 3
                 CandidateSource.PINYIN_ABBR -> 4
                 CandidateSource.PINYIN_PREFIX -> 5
+                CandidateSource.DYNAMIC_TIME -> 6
             }
         }
     }

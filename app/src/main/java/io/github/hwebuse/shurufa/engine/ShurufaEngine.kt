@@ -276,16 +276,32 @@ class ShurufaEngine(context: Context) {
             }
         }
 
+        // 2.5 动态日期 / 时间 / 星期候选（纯离线，不写入词频与自造词）
+        val dynamicEntries = DynamicTimeProvider.candidatesFor(rawCode, options.mode)
+        for (entry in dynamicEntries) {
+            collected.add(
+                Candidate(
+                    word = entry.value,
+                    displayWord = formatDisplay(entry.value, options.traditionalMode),
+                    code = rawCode,
+                    matchedMode = if (options.mode == InputMode.WUBI) "wubi" else "pinyin",
+                    wubiHint = entry.label,
+                    source = CandidateSource.DYNAMIC_TIME
+                )
+            )
+        }
+
         val ranked = CandidateRanker.rank(rawCode, collected, options)
 
         // 防冲突四码自动上屏判定（SPEC.md 3.2）：
-        // 仅满 4 码、非纯拼音、无 z 通配、五笔精确唯一命中，且该 4 码不是合法拼音音节或前缀时才自动上屏
+        // 仅满 4 码、非纯拼音、无 z 通配、五笔精确唯一命中，且该 4 码不是合法拼音音节/前缀或动态时间触发码时才自动上屏
         val autoCommit = if (
             options.mode != InputMode.PINYIN &&
             options.autoCommit4Code &&
             rawCode.length == 4 &&
             'z' !in rawCode &&
             wubiExactCount == 1 &&
+            dynamicEntries.isEmpty() &&
             ranked.isNotEmpty()
         ) {
             val conflictWithPinyin = options.mode == InputMode.MIXED &&
@@ -336,6 +352,7 @@ class ShurufaEngine(context: Context) {
         if (traditionalMode && openCc.isLoaded) openCc.toTraditional(simplifiedWord) else simplifiedWord
 
     fun recordSelection(candidate: Candidate) {
+        if (candidate.source == CandidateSource.DYNAMIC_TIME) return
         // 底层词频始终按简体统一累计
         userDict.recordCommit(candidate.matchedMode, candidate.code, candidate.word)
     }
@@ -402,10 +419,13 @@ class ShurufaEngine(context: Context) {
         }
     }
 
-    fun togglePin(candidate: Candidate): Boolean =
-        userDict.togglePin(candidate.matchedMode, candidate.code, candidate.word)
+    fun togglePin(candidate: Candidate): Boolean {
+        if (candidate.source == CandidateSource.DYNAMIC_TIME) return false
+        return userDict.togglePin(candidate.matchedMode, candidate.code, candidate.word)
+    }
 
     fun deleteOrReset(candidate: Candidate) {
+        if (candidate.source == CandidateSource.DYNAMIC_TIME) return
         userDict.deleteOrReset(candidate.matchedMode, candidate.code, candidate.word)
     }
 

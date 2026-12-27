@@ -49,7 +49,13 @@ data class ImeConfig(
     val customSourceJsonPath: String = "res",
     val extraImageHosts: String = "",
     val allowHttpForCustomHost: Boolean = false,
-    val githubSyncRepo: String = "hwebuse/shurufa_data"
+    val githubSyncRepo: String = "hwebuse/shurufa_data",
+    // 前台打开设置页时的更新检查配置（默认关闭，仅本地保存，不参与同步）
+    val updateCheckIntervalDays: Int = 0,
+    val lastUpdateCheckTs: Long = 0L,
+    val lastUpdateCheckFailedTs: Long = 0L,
+    val updateCheckEtag: String = "",
+    val skippedUpdateTag: String = ""
 ) {
     fun toQueryOptions(): QueryOptions = QueryOptions(
         mode = inputMode,
@@ -78,7 +84,7 @@ data class ImeConfig(
 }
 
 /**
- * 本地偏好设置管理（阶段 1 仅含键盘外观、手势与 MIUI 适配参数，无任何敏感信息）。
+ * 本地偏好设置管理（键盘外观、手势、更新检查频率与 MIUI 适配参数，无任何敏感密钥）。
  */
 class ImePreferences(context: Context) {
 
@@ -116,7 +122,12 @@ class ImePreferences(context: Context) {
         extraImageHosts = prefs.getString(KEY_EXTRA_IMAGE_HOSTS, "") ?: "",
         allowHttpForCustomHost = prefs.getBoolean(KEY_ALLOW_HTTP_CUSTOM, false),
         githubSyncRepo = prefs.getString(KEY_GITHUB_SYNC_REPO, "hwebuse/shurufa_data")?.trim().takeUnless { it.isNullOrEmpty() }
-            ?: "hwebuse/shurufa_data"
+            ?: "hwebuse/shurufa_data",
+        updateCheckIntervalDays = normalizeIntervalDays(prefs.getInt(KEY_UPDATE_INTERVAL_DAYS, 0)),
+        lastUpdateCheckTs = prefs.getLong(KEY_LAST_UPDATE_CHECK_TS, 0L),
+        lastUpdateCheckFailedTs = prefs.getLong(KEY_LAST_UPDATE_FAIL_TS, 0L),
+        updateCheckEtag = prefs.getString(KEY_UPDATE_ETAG, "") ?: "",
+        skippedUpdateTag = prefs.getString(KEY_SKIPPED_UPDATE_TAG, "") ?: ""
     )
 
     fun setHeightScalePercent(value: Int) =
@@ -214,6 +225,59 @@ class ImePreferences(context: Context) {
     fun setGithubSyncRepo(value: String) =
         prefs.edit().putString(KEY_GITHUB_SYNC_REPO, value.trim()).apply()
 
+    fun setUpdateCheckIntervalDays(days: Int) =
+        prefs.edit().putInt(KEY_UPDATE_INTERVAL_DAYS, normalizeIntervalDays(days)).apply()
+
+    fun setLastUpdateCheckTs(ts: Long) =
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_TS, ts).apply()
+
+    fun setLastUpdateCheckFailedTs(ts: Long) =
+        prefs.edit().putLong(KEY_LAST_UPDATE_FAIL_TS, ts).apply()
+
+    fun setUpdateCheckEtag(etag: String) =
+        prefs.edit().putString(KEY_UPDATE_ETAG, etag.trim()).apply()
+
+    fun setSkippedUpdateTag(tag: String) =
+        prefs.edit().putString(KEY_SKIPPED_UPDATE_TAG, tag.trim()).apply()
+
+    fun saveCachedRelease(tag: String, notes: String, apkName: String, apkUrl: String, apkSizeBytes: Long, sha256: String?) {
+        prefs.edit()
+            .putString(KEY_CACHED_REL_TAG, tag)
+            .putString(KEY_CACHED_REL_NOTES, notes)
+            .putString(KEY_CACHED_REL_APK_NAME, apkName)
+            .putString(KEY_CACHED_REL_APK_URL, apkUrl)
+            .putLong(KEY_CACHED_REL_APK_SIZE, apkSizeBytes)
+            .putString(KEY_CACHED_REL_SHA256, sha256.orEmpty())
+            .apply()
+    }
+
+    fun loadCachedReleaseRaw(): CachedReleaseRaw? {
+        val tag = prefs.getString(KEY_CACHED_REL_TAG, null)?.takeIf { it.isNotEmpty() } ?: return null
+        val url = prefs.getString(KEY_CACHED_REL_APK_URL, null)?.takeIf { it.isNotEmpty() } ?: return null
+        return CachedReleaseRaw(
+            tagName = tag,
+            notes = prefs.getString(KEY_CACHED_REL_NOTES, "无更新说明") ?: "无更新说明",
+            apkName = prefs.getString(KEY_CACHED_REL_APK_NAME, "") ?: "",
+            apkUrl = url,
+            apkSizeBytes = prefs.getLong(KEY_CACHED_REL_APK_SIZE, 0L),
+            expectedSha256 = prefs.getString(KEY_CACHED_REL_SHA256, null)?.takeIf { it.isNotEmpty() }
+        )
+    }
+
+    data class CachedReleaseRaw(
+        val tagName: String,
+        val notes: String,
+        val apkName: String,
+        val apkUrl: String,
+        val apkSizeBytes: Long,
+        val expectedSha256: String?
+    )
+
+    private fun normalizeIntervalDays(days: Int): Int = when (days) {
+        1, 7, 30 -> days
+        else -> 0
+    }
+
     fun setSwipeSymbolOverride(key: Char, symbol: String) {
         val updated = load().swipeSymbolMap.withOverride(key, symbol)
         prefs.edit().putString(KEY_SWIPE_OVERRIDES, updated.serializeOverrides()).apply()
@@ -282,5 +346,16 @@ class ImePreferences(context: Context) {
         private const val KEY_EXTRA_IMAGE_HOSTS = "media_extra_hosts"
         private const val KEY_ALLOW_HTTP_CUSTOM = "media_allow_http_custom"
         private const val KEY_GITHUB_SYNC_REPO = "github_sync_repo"
+        private const val KEY_UPDATE_INTERVAL_DAYS = "update_check_interval_days"
+        private const val KEY_LAST_UPDATE_CHECK_TS = "last_update_check_ts"
+        private const val KEY_LAST_UPDATE_FAIL_TS = "last_update_check_fail_ts"
+        private const val KEY_UPDATE_ETAG = "update_check_etag"
+        private const val KEY_SKIPPED_UPDATE_TAG = "skipped_update_tag"
+        private const val KEY_CACHED_REL_TAG = "cached_rel_tag"
+        private const val KEY_CACHED_REL_NOTES = "cached_rel_notes"
+        private const val KEY_CACHED_REL_APK_NAME = "cached_rel_apk_name"
+        private const val KEY_CACHED_REL_APK_URL = "cached_rel_apk_url"
+        private const val KEY_CACHED_REL_APK_SIZE = "cached_rel_apk_size"
+        private const val KEY_CACHED_REL_SHA256 = "cached_rel_sha256"
     }
 }

@@ -16,11 +16,13 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -33,6 +35,7 @@ import io.github.hwebuse.shurufa.security.SecurePrefsStore
 import io.github.hwebuse.shurufa.sync.GitHubSyncManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -52,19 +55,172 @@ internal fun NetworkTabContent(
 ) {
     var apihzId by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_APIHZ_ID).orEmpty()) }
     var apihzKey by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_APIHZ_KEY).orEmpty()) }
+    var savedApihzId by remember { mutableStateOf(apihzId) }
+    var savedApihzKey by remember { mutableStateOf(apihzKey) }
+
     var bqbProxy by remember { mutableStateOf(config.chineseBqbProxyPrefix) }
     var customUrl by remember { mutableStateOf(config.customSourceUrl) }
     var customPath by remember { mutableStateOf(config.customSourceJsonPath) }
     var extraHosts by remember { mutableStateOf(config.extraImageHosts) }
+
     var syncRepo by remember { mutableStateOf(config.githubSyncRepo) }
+    var syncRepoError by remember { mutableStateOf<String?>(null) }
     var githubPat by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_GITHUB_PAT).orEmpty()) }
     var syncPassphrase by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE).orEmpty()) }
-    var syncStatus by remember { mutableStateOf("默认全部数据仅存本地；不配置同步不影响正常打字使用") }
+    var savedGithubPat by remember { mutableStateOf(githubPat) }
+    var savedSyncPassphrase by remember { mutableStateOf(syncPassphrase) }
+
+    var syncStatus by remember { mutableStateOf("修改后自动保存；不配置同步不影响正常打字使用") }
     var syncBusy by remember { mutableStateOf(false) }
+
+    // 非敏感参数自动防抖保存（跳过未变更的初始值）
+    LaunchedEffect(bqbProxy) {
+        val trimmed = bqbProxy.trim()
+        if (trimmed == config.chineseBqbProxyPrefix) return@LaunchedEffect
+        delay(450)
+        onConfigUpdate { prefs.setChineseBqbProxyPrefix(trimmed) }
+    }
+    LaunchedEffect(customUrl) {
+        val trimmed = customUrl.trim()
+        if (trimmed == config.customSourceUrl) return@LaunchedEffect
+        delay(450)
+        onConfigUpdate { prefs.setCustomSourceUrl(trimmed) }
+    }
+    LaunchedEffect(customPath) {
+        val trimmed = customPath.trim()
+        if (trimmed == config.customSourceJsonPath) return@LaunchedEffect
+        delay(450)
+        onConfigUpdate { prefs.setCustomSourceJsonPath(trimmed) }
+    }
+    LaunchedEffect(extraHosts) {
+        val trimmed = extraHosts.trim()
+        if (trimmed == config.extraImageHosts) return@LaunchedEffect
+        delay(450)
+        onConfigUpdate { prefs.setExtraImageHosts(trimmed) }
+    }
+
+    // 同步仓库自动校验保存（输入未完成时不覆盖已有合法值）
+    LaunchedEffect(syncRepo) {
+        val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
+        if (normalized == null) {
+            syncRepoError = "格式不正确，请填写「用户名/仓库名」（暂未覆盖原值）"
+            return@LaunchedEffect
+        }
+        syncRepoError = null
+        if (normalized == config.githubSyncRepo) return@LaunchedEffect
+        delay(450)
+        onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
+    }
+
+    // Keystore 敏感凭据防抖后台加密保存
+    LaunchedEffect(apihzId) {
+        val trimmed = apihzId.trim()
+        if (trimmed == savedApihzId) return@LaunchedEffect
+        delay(600)
+        withContext(Dispatchers.IO) {
+            secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_ID, trimmed)
+        }
+        savedApihzId = trimmed
+    }
+    LaunchedEffect(apihzKey) {
+        val trimmed = apihzKey.trim()
+        if (trimmed == savedApihzKey) return@LaunchedEffect
+        delay(600)
+        withContext(Dispatchers.IO) {
+            secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_KEY, trimmed)
+        }
+        savedApihzKey = trimmed
+    }
+    LaunchedEffect(githubPat) {
+        val trimmed = githubPat.trim()
+        if (trimmed == savedGithubPat) return@LaunchedEffect
+        delay(600)
+        withContext(Dispatchers.IO) {
+            secureStore.putSecret(SecurePrefsStore.SECRET_GITHUB_PAT, trimmed)
+        }
+        savedGithubPat = trimmed
+    }
+    LaunchedEffect(syncPassphrase) {
+        val trimmed = syncPassphrase.trim()
+        if (trimmed == savedSyncPassphrase) return@LaunchedEffect
+        delay(600)
+        withContext(Dispatchers.IO) {
+            secureStore.putSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE, trimmed)
+        }
+        savedSyncPassphrase = trimmed
+    }
+
+    val latestBqbProxy by rememberUpdatedState(bqbProxy)
+    val latestCustomUrl by rememberUpdatedState(customUrl)
+    val latestCustomPath by rememberUpdatedState(customPath)
+    val latestExtraHosts by rememberUpdatedState(extraHosts)
+    val latestSyncRepo by rememberUpdatedState(syncRepo)
+    val latestApihzId by rememberUpdatedState(apihzId)
+    val latestApihzKey by rememberUpdatedState(apihzKey)
+    val latestGithubPat by rememberUpdatedState(githubPat)
+    val latestSyncPassphrase by rememberUpdatedState(syncPassphrase)
+    val latestConfig by rememberUpdatedState(config)
+
+    // 切走标签页或退出设置页时立刻刷盘未完成防抖的修改，避免刚粘贴就切走丢数据
+    DisposableEffect(Unit) {
+        onDispose {
+            val proxyTrim = latestBqbProxy.trim()
+            val urlTrim = latestCustomUrl.trim()
+            val pathTrim = latestCustomPath.trim()
+            val hostsTrim = latestExtraHosts.trim()
+            val repoNorm = GitHubSyncManager.normalizeRepo(latestSyncRepo)
+            var prefsChanged = false
+            if (proxyTrim != latestConfig.chineseBqbProxyPrefix) { prefs.setChineseBqbProxyPrefix(proxyTrim); prefsChanged = true }
+            if (urlTrim != latestConfig.customSourceUrl) { prefs.setCustomSourceUrl(urlTrim); prefsChanged = true }
+            if (pathTrim != latestConfig.customSourceJsonPath) { prefs.setCustomSourceJsonPath(pathTrim); prefsChanged = true }
+            if (hostsTrim != latestConfig.extraImageHosts) { prefs.setExtraImageHosts(hostsTrim); prefsChanged = true }
+            if (repoNorm != null && repoNorm != latestConfig.githubSyncRepo) { prefs.setGithubSyncRepo(repoNorm); prefsChanged = true }
+            if (prefsChanged) onConfigUpdate {}
+
+            val idTrim = latestApihzId.trim()
+            val keyTrim = latestApihzKey.trim()
+            val patTrim = latestGithubPat.trim()
+            val passTrim = latestSyncPassphrase.trim()
+            val idDirty = idTrim != savedApihzId
+            val keyDirty = keyTrim != savedApihzKey
+            val patDirty = patTrim != savedGithubPat
+            val passDirty = passTrim != savedSyncPassphrase
+            if (idDirty || keyDirty || patDirty || passDirty) {
+                CoroutineScope(Dispatchers.IO).launch {
+                    if (idDirty) secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_ID, idTrim)
+                    if (keyDirty) secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_KEY, keyTrim)
+                    if (patDirty) secureStore.putSecret(SecurePrefsStore.SECRET_GITHUB_PAT, patTrim)
+                    if (passDirty) secureStore.putSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE, passTrim)
+                }
+            }
+        }
+    }
+
+    suspend fun flushSyncSecretsAndRepo(): String? {
+        val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
+        if (normalized == null) {
+            syncRepoError = "格式不正确，请填写「用户名/仓库名」"
+            return null
+        }
+        syncRepoError = null
+        syncRepo = normalized
+        onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
+        val patTrim = githubPat.trim()
+        val passTrim = syncPassphrase.trim()
+        if (patTrim != savedGithubPat || passTrim != savedSyncPassphrase) {
+            withContext(Dispatchers.IO) {
+                if (patTrim != savedGithubPat) secureStore.putSecret(SecurePrefsStore.SECRET_GITHUB_PAT, patTrim)
+                if (passTrim != savedSyncPassphrase) secureStore.putSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE, passTrim)
+            }
+            savedGithubPat = patTrim
+            savedSyncPassphrase = passTrim
+        }
+        return normalized
+    }
 
     SectionCard(title = "表情包搜图与网络透明审计") {
         Text(
-            "打字全程 100% 离线，仅在主动打开「搜图」面板发起搜索时联网；所有请求受 OkHttp 域名白名单（含重定向校验）与本地审计日志强制管控。",
+            "打字全程 100% 离线，仅在主动打开「搜图」面板发起搜索时联网；输入框修改后自动保存（凭据经 Android Keystore 加密）。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -84,9 +240,7 @@ internal fun NetworkTabContent(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            TextButton(onClick = { onConfigUpdate { prefs.setChineseBqbProxyPrefix(bqbProxy) } }) {
-                Text("保存代理前缀")
-            }
+            Spacer(Modifier.height(4.dp))
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -114,7 +268,7 @@ internal fun NetworkTabContent(
             OutlinedTextField(
                 value = apihzId,
                 onValueChange = { apihzId = it },
-                label = { Text("接口盒子 ID（Android Keystore 加密存储）") },
+                label = { Text("接口盒子 ID（自动加密保存）") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -122,17 +276,12 @@ internal fun NetworkTabContent(
             OutlinedTextField(
                 value = apihzKey,
                 onValueChange = { apihzKey = it },
-                label = { Text("接口盒子 Key（加密存储，审计日志自动脱敏）") },
+                label = { Text("接口盒子 Key（自动加密保存，审计日志脱敏）") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            TextButton(onClick = {
-                secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_ID, apihzId.trim())
-                secureStore.putSecret(SecurePrefsStore.SECRET_APIHZ_KEY, apihzKey.trim())
-            }) {
-                Text("安全保存凭据")
-            }
+            Spacer(Modifier.height(4.dp))
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -147,7 +296,7 @@ internal fun NetworkTabContent(
             OutlinedTextField(
                 value = customUrl,
                 onValueChange = { customUrl = it },
-                label = { Text("自定义 URL 模板") },
+                label = { Text("自定义 URL 模板（自动保存）") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -165,28 +314,17 @@ internal fun NetworkTabContent(
                 checked = config.allowHttpForCustomHost,
                 onCheckedChange = { onConfigUpdate { prefs.setAllowHttpForCustomHost(it) } }
             )
-            TextButton(onClick = {
-                onConfigUpdate {
-                    prefs.setCustomSourceUrl(customUrl)
-                    prefs.setCustomSourceJsonPath(customPath)
-                }
-            }) {
-                Text("保存自定义源")
-            }
         }
 
         OutlinedTextField(
             value = extraHosts,
             onValueChange = { extraHosts = it },
-            label = { Text("额外授权图片 CDN 域名（逗号分隔）") },
+            label = { Text("额外授权图片 CDN 域名（逗号分隔，自动保存）") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        TextButton(onClick = { onConfigUpdate { prefs.setExtraImageHosts(extraHosts) } }) {
-            Text("保存额外白名单域名")
-        }
 
-        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+        HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
         Text(
             "表情包磁盘缓存：$mediaCacheText（含 stickers/ 30MB LRU 限额）",
             style = MaterialTheme.typography.bodySmall,
@@ -228,7 +366,7 @@ internal fun NetworkTabContent(
 
     SectionCard(title = "GitHub 私有仓同步（可选）") {
         Text(
-            "所有词频、自造词、联想与设置默认只保存在手机本地；不配置仅不能跨设备同步，不影响正常使用。其他人如需同步，将下方仓库改成你自己的 Private 仓库并填入对应 PAT 即可。",
+            "所有词频、自造词、联想与设置默认只保存在手机本地；不配置仅不能跨设备同步，不影响正常使用。如需同步，填入你自己的 Private 仓库与 Fine-grained PAT（修改后自动加密保存）。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -244,6 +382,8 @@ internal fun NetworkTabContent(
             onValueChange = { syncRepo = it },
             label = { Text("私有同步仓库（用户名/仓库名，支持粘贴 URL）") },
             placeholder = { Text("例如：alice/shurufa_data") },
+            isError = syncRepoError != null,
+            supportingText = syncRepoError?.let { msg -> { Text(msg) } },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -265,20 +405,7 @@ internal fun NetworkTabContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
-        TextButton(onClick = {
-            val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
-            if (normalized == null) {
-                syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
-                return@TextButton
-            }
-            syncRepo = normalized
-            onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
-            secureStore.putSecret(SecurePrefsStore.SECRET_GITHUB_PAT, githubPat.trim())
-            secureStore.putSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE, syncPassphrase.trim())
-            syncStatus = "已保存：$normalized（凭据加密存本地 Keystore）"
-        }) {
-            Text("安全保存同步配置")
-        }
+        Spacer(Modifier.height(6.dp))
         Text(syncStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
         Row(
@@ -288,16 +415,15 @@ internal fun NetworkTabContent(
             Button(
                 enabled = !syncBusy,
                 onClick = {
-                    val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
-                    if (normalized == null) {
-                        syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
-                        return@Button
-                    }
-                    syncRepo = normalized
-                    onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
                     syncBusy = true
-                    syncStatus = "正在上传至 $normalized…"
                     scope.launch {
+                        val normalized = flushSyncSecretsAndRepo()
+                        if (normalized == null) {
+                            syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
+                            syncBusy = false
+                            return@launch
+                        }
+                        syncStatus = "正在上传至 $normalized…"
                         val res = syncManager.uploadAll(normalized)
                         syncStatus = res.message
                         syncBusy = false
@@ -308,16 +434,15 @@ internal fun NetworkTabContent(
             OutlinedButton(
                 enabled = !syncBusy,
                 onClick = {
-                    val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
-                    if (normalized == null) {
-                        syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
-                        return@OutlinedButton
-                    }
-                    syncRepo = normalized
-                    onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
                     syncBusy = true
-                    syncStatus = "正在拉取并智能合并…"
                     scope.launch {
+                        val normalized = flushSyncSecretsAndRepo()
+                        if (normalized == null) {
+                            syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
+                            syncBusy = false
+                            return@launch
+                        }
+                        syncStatus = "正在拉取并智能合并…"
                         val res = syncManager.pullAndMerge(normalized)
                         syncStatus = res.message
                         syncBusy = false

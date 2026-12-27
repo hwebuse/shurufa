@@ -14,6 +14,7 @@ import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.engine.UserFreqRecord
 import io.github.hwebuse.shurufa.network.ShurufaHttpClient
 import io.github.hwebuse.shurufa.security.SecurePrefsStore
+import io.github.hwebuse.shurufa.update.UpdateCheckPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,7 +24,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * GitHub 私有数据仓同步管理器（hwebuse/shurufa_data）。
+ * GitHub 私有数据仓同步管理器（可配置仓库名，默认 hwebuse/shurufa_data）。
  * - 仅手动触发（绝不静默后台同步）
  * - 使用 Fine-grained PAT（Android Keystore 加密存储）
  * - 可选 PBKDF2 + AES-256-GCM 端到端加密
@@ -69,7 +70,7 @@ class GitHubSyncManager(
             }
             SyncSummary(true, "已上传 ${files.size} 份同步文件至 $repo（$encryptedTag）")
         } catch (e: Exception) {
-            SyncSummary(false, "上传失败：${e.message ?: "未知错误"}")
+            SyncSummary(false, UpdateCheckPolicy.friendlyNetworkError(e, "上传失败"))
         } finally {
             userDb.close()
             clipDb.close()
@@ -141,7 +142,7 @@ class GitHubSyncManager(
         } catch (e: javax.crypto.AEADBadTagException) {
             SyncSummary(false, "端到端解密失败：同步口令错误或远端数据被篡改")
         } catch (e: Exception) {
-            SyncSummary(false, "拉取合并失败：${e.message ?: "未知错误"}")
+            SyncSummary(false, UpdateCheckPolicy.friendlyNetworkError(e, "拉取合并失败"))
         } finally {
             userDb.close()
             clipDb.close()
@@ -159,7 +160,7 @@ class GitHubSyncManager(
         ShurufaHttpClient.client(context).newCall(req).execute().use { resp ->
             if (resp.code == 404) return RemoteFile(null, null)
             if (resp.code == 401 || resp.code == 403) {
-                throw IllegalStateException("GitHub 鉴权失败（HTTP ${resp.code}），请检查 PAT 权限")
+                throw IllegalStateException(friendlyHttpAuthError(resp.code, repo))
             }
             if (!resp.isSuccessful) {
                 throw IllegalStateException("读取 $path 失败（HTTP ${resp.code}）")
@@ -197,7 +198,8 @@ class GitHubSyncManager(
             return when {
                 resp.isSuccessful -> null
                 resp.code == 409 -> "写入 $path 冲突（HTTP 409），请先点「拉取合并」后再上传"
-                resp.code == 401 || resp.code == 403 -> "GitHub 鉴权失败（HTTP ${resp.code}），请确认 PAT 拥有 Contents: Read and Write"
+                resp.code == 404 -> "上传失败（HTTP 404）：未找到私有仓 $repo，请确认仓库名正确且 PAT 已授权该仓库"
+                resp.code == 401 || resp.code == 403 -> friendlyHttpAuthError(resp.code, repo)
                 else -> "上传 $path 失败（HTTP ${resp.code}）"
             }
         }
@@ -421,6 +423,12 @@ class GitHubSyncManager(
                 .trimEnd('/')
                 .removeSuffix(".git")
             return s.takeIf { REPO_SLUG_REGEX.matches(it) }
+        }
+
+        internal fun friendlyHttpAuthError(code: Int, repo: String): String = when (code) {
+            401 -> "鉴权失败（HTTP 401）：PAT 可能已过期、被撤销或填写有误，请重新生成仅授权 $repo 的 Fine-grained PAT"
+            403 -> "无权限或触发限流（HTTP 403）：请确认 PAT 未过期且已授 $repo 的 Contents: Read and write 权限，或稍后再试"
+            else -> "GitHub 鉴权失败（HTTP $code），请检查 PAT 权限与仓库设置"
         }
 
         private const val FILE_USER_FREQ = "user_freq.json"

@@ -13,7 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * 基于原生 Android Keystore (AES-256-GCM) 的本地密钥安全存储。
  * 不依赖已弃用的 androidx.security:security-crypto，100% 透明可控。
- * 仅用于存储敏感凭据（apihz id/key、阶段 5 GitHub PAT 与同步口令），绝不参与 settings.json 同步。
+ * 仅用于存储敏感凭据（apihz id/key、GitHub PAT 与同步口令），绝不参与 settings.json 同步。
  */
 class SecurePrefsStore(context: Context) {
 

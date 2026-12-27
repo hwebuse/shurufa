@@ -11,20 +11,28 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,8 +73,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Jetpack Compose (Material 3) 设置与测试页。
- * v1.3.0 已按 4 个标签页拆分到 ui/settings/，切回页面自动刷新统计与缓存并清理过期更新包。
+ * Jetpack Compose (Material 3) 设置与测试页，按 4 个标签页拆分至 ui/settings/。
+ * 切回页面自动刷新统计与缓存并清理过期更新包；若用户开启自动检查更新，仅在打开本页时按间隔触发。
  */
 class SettingsActivity : ComponentActivity() {
 
@@ -193,6 +202,7 @@ private fun SettingsScreen(
     var showAuditDialog by remember { mutableStateOf(false) }
     var showCustomPhrasesDialog by remember { mutableStateOf(false) }
     var auditLogs by remember { mutableStateOf<List<NetworkAuditEntry>>(emptyList()) }
+    var autoUpdateInfo by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
     var mediaCacheText by remember { mutableStateOf("计算中…") }
     var dictSummary by remember { mutableStateOf("正在读取本地词库信息…") }
     var userEntryCount by remember { mutableIntStateOf(0) }
@@ -203,6 +213,15 @@ private fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val secureStore = remember { SecurePrefsStore(context) }
     val syncManager = remember { GitHubSyncManager(context, prefs, secureStore) }
+
+    // 前台按需检查更新（默认关闭；绝不在输入法打字或后台静默联网）
+    LaunchedEffect(Unit) {
+        val found = AppUpdater.checkIfDue(context, prefs)
+        if (found != null) {
+            autoUpdateInfo = found
+            onForceReloadConfig()
+        }
+    }
 
     LaunchedEffect(refreshTick) {
         withContext(Dispatchers.IO) {
@@ -258,12 +277,65 @@ private fun SettingsScreen(
                         selected = selectedTab == idx,
                         onClick = { selectedTab = idx },
                         text = {
-                            Text(
-                                title,
-                                fontWeight = if (selectedTab == idx) FontWeight.SemiBold else FontWeight.Normal
-                            )
+                            if (idx == 3 && autoUpdateInfo != null) {
+                                BadgedBox(badge = { Badge() }) {
+                                    Text(
+                                        title,
+                                        modifier = Modifier.padding(end = 6.dp),
+                                        fontWeight = if (selectedTab == idx) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    title,
+                                    fontWeight = if (selectedTab == idx) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
                         }
                     )
+                }
+            }
+            if (selectedTab != 3) {
+                autoUpdateInfo?.let { rel ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "发现新版本 ${rel.tagName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        onConfigUpdate { prefs.setSkippedUpdateTag(rel.tagName) }
+                                        autoUpdateInfo = null
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("跳过", style = MaterialTheme.typography.labelMedium)
+                                }
+                                TextButton(
+                                    onClick = { selectedTab = 3 },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("查看更新", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Column(
@@ -316,7 +388,15 @@ private fun SettingsScreen(
                             onBumpRefresh()
                         }
                     )
-                    else -> SystemTabContent(context = context, scope = scope)
+                    else -> SystemTabContent(
+                        context = context,
+                        scope = scope,
+                        config = config,
+                        prefs = prefs,
+                        autoUpdateInfo = autoUpdateInfo,
+                        onConfigUpdate = onConfigUpdate,
+                        onDismissAutoUpdate = { autoUpdateInfo = null }
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
             }

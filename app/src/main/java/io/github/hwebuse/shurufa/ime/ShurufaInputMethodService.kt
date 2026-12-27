@@ -469,6 +469,10 @@ class ShurufaInputMethodService :
             }
 
             override fun onCandidateLongPressed(candidate: Candidate) {
+                if (candidate.source == CandidateSource.DYNAMIC_TIME) {
+                    showHintToast("动态日期/时间不可置顶或删除")
+                    return
+                }
                 hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
                 root.candidateMenuOverlay.show(candidate)
             }
@@ -521,6 +525,10 @@ class ShurufaInputMethodService :
             }
 
             override fun onCandidateLongPressed(candidate: Candidate) {
+                if (candidate.source == CandidateSource.DYNAMIC_TIME) {
+                    showHintToast("动态日期/时间不可置顶或删除")
+                    return
+                }
                 hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
                 root.candidateMenuOverlay.show(candidate)
             }
@@ -1013,7 +1021,7 @@ class ShurufaInputMethodService :
         ic.commitText(candidate.displayWord, 1)
         hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
 
-        if (!fieldProfile.isPassword) {
+        if (!fieldProfile.isPassword && candidate.source != CandidateSource.DYNAMIC_TIME) {
             val now = System.currentTimeMillis()
             val prevWord = if (now - lastCommittedTs <= NEXT_WORD_TIMEOUT_MS) lastCommittedWord else ""
             serviceScope.launch {
@@ -1032,6 +1040,10 @@ class ShurufaInputMethodService :
                 clearPredictions(resetPrevWord = false)
             }
         } else {
+            if (candidate.source == CandidateSource.DYNAMIC_TIME) {
+                resetAutoPhraseBuffer()
+                clearPredictions(resetPrevWord = true)
+            }
             clearComposing(refreshUi = true)
         }
     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 阶段 4~5：仅在用户主动触发搜图/同步/检查更新时联网；应用内更新覆盖安装需 REQUEST_INSTALL_PACKAGES -->
+    <!-- 仅在主动触发搜图/同步/检查更新（或开启前台按间隔检查更新）时联网；覆盖安装需 REQUEST_INSTALL_PACKAGES -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -41,7 +41,7 @@
                 android:resource="@xml/method" />
         </service>
 
-        <!-- FileProvider 用于表情包 commitContent / 剪贴板 / 分享（阶段 5 亦复用 updates/ 目录） -->
+        <!-- FileProvider 用于表情包 commitContent / 剪贴板 / 分享及应用内更新 APK 安装 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
