@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import io.github.hwebuse.shurufa.BuildConfig
 import io.github.hwebuse.shurufa.network.ShurufaHttpClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONObject
@@ -74,8 +75,8 @@ object AppUpdater {
                         }
                     }
                 }
-                if (apkUrl.isEmpty()) {
-                    return@withContext CheckResult.Error("最新版本 $tag 未附带 APK 附件")
+                if (apkUrl.isEmpty() || !apkUrl.startsWith("https://", ignoreCase = true)) {
+                    return@withContext CheckResult.Error("最新版本 $tag 未附带合法的 HTTPS APK 附件")
                 }
                 val newer = isNewerVersion(tag, BuildConfig.VERSION_NAME)
                 CheckResult.Ok(ReleaseInfo(tag, notes, apkName, apkUrl, apkSize, sha256, newer))
@@ -110,6 +111,7 @@ object AppUpdater {
                     FileOutputStream(tmp).use { output ->
                         val buf = ByteArray(16 * 1024)
                         while (true) {
+                            coroutineContext.ensureActive()
                             val n = input.read(buf)
                             if (n <= 0) break
                             output.write(buf, 0, n)
@@ -140,6 +142,29 @@ object AppUpdater {
                 }
                 target
             }
+        }
+    }
+
+    /** 清理已安装完成或过期的更新残留 APK，释放约 12+ MB 缓存空间。 */
+    @Suppress("DEPRECATION")
+    fun cleanupStaleApk(context: Context) {
+        val dir = File(context.cacheDir, "updates")
+        if (!dir.exists()) return
+        val tmp = File(dir, "shurufa-update.apk.tmp")
+        if (tmp.exists() && System.currentTimeMillis() - tmp.lastModified() > 60L * 60L * 1000L) {
+            tmp.delete()
+        }
+        val apk = File(dir, "shurufa-update.apk")
+        if (!apk.exists()) return
+        val archiveInfo = runCatching {
+            context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+        }.getOrNull()
+        val archiveCode = if (archiveInfo != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
+        } else 0L
+        val staleByTime = System.currentTimeMillis() - apk.lastModified() > 24L * 60L * 60L * 1000L
+        if (archiveInfo == null || archiveCode <= BuildConfig.VERSION_CODE.toLong() || staleByTime) {
+            apk.delete()
         }
     }
 

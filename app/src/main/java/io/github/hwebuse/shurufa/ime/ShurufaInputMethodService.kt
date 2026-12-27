@@ -203,7 +203,7 @@ class ShurufaInputMethodService :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        rootView?.applyPalette(KeyboardPalette.fromContext(this))
+        rootView?.applyPalette(KeyboardPalette.fromContext(this, config.keyboardThemePreset))
         syncViews()
     }
 
@@ -313,7 +313,7 @@ class ShurufaInputMethodService :
     private fun syncViews() {
         val root = rootView ?: return
         val landscape = isLandscapeNow()
-        root.applyPalette(KeyboardPalette.fromContext(this))
+        root.applyPalette(KeyboardPalette.fromContext(this, config.keyboardThemePreset))
         root.applyLayoutConfig(config, landscape)
         root.showPanel(currentPanel)
         val activeComposing = !fieldProfile.isPassword && composingBuffer.isNotEmpty()
@@ -484,6 +484,19 @@ class ShurufaInputMethodService :
 
             override fun onPredictionSelected(item: PredictionItem) {
                 commitPrediction(item)
+            }
+
+            override fun onPredictionLongPressed(item: PredictionItem) {
+                val prev = lastCommittedWord
+                if (fieldProfile.isPassword || prev.isEmpty()) return
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
+                serviceScope.launch {
+                    engine.deleteNextWord(prev, item.simplified)
+                    withContext(Dispatchers.Main) {
+                        showHintToast("已重置联想「$prev → ${item.display}」")
+                        triggerNextWordPrediction(prev)
+                    }
+                }
             }
 
             override fun onDismissPredictions() {
@@ -1375,6 +1388,7 @@ class ShurufaInputMethodService :
     private fun cancelMediaNetworkWork() {
         activeMediaSearchJob?.cancel()
         activeMediaSearchJob = null
+        rootView?.mediaSearchPanelView?.cancelPendingLoads()
         ShurufaHttpClient.cancelAllInFlight()
     }
 

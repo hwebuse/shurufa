@@ -369,6 +369,7 @@ def write_sqlite(
         cur.execute("CREATE INDEX idx_wubi86_code ON wubi86(code, weight DESC)")
         cur.execute("CREATE INDEX idx_pinyin_code ON pinyin(code, weight DESC)")
         cur.execute("CREATE INDEX idx_pinyin_abbr ON pinyin(abbr, weight DESC)")
+        cur.execute("CREATE INDEX idx_pinyin_word ON pinyin(word, weight DESC)")
 
         meta_rows = [
             ("schema_version", "1"),

@@ -20,6 +20,9 @@ class ShurufaEngine(context: Context) {
     private val wubiHintCache = object : LinkedHashMap<String, String>(512, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 1024
     }
+    private val nextWordDictCache = object : LinkedHashMap<String, List<Pair<String, Long>>>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Pair<String, Long>>>?): Boolean = size > 64
+    }
 
     fun warmUp() {
         if (warmedUp.get()) return
@@ -347,11 +350,25 @@ class ShurufaEngine(context: Context) {
     }
 
     /**
-     * 上屏后离线下一词联想（融合本地二元学习 + 基础词库前缀续词 + 高频起手词兜底）。
+     * 软删除单条「上一词 → 下一词」二元搭配（防止误点一次就长期霸榜，并同步删除墓碑）。
+     */
+    fun deleteNextWord(prevSimplified: String, nextSimplified: String) {
+        if (prevSimplified.isEmpty() || nextSimplified.isEmpty()) return
+        userDict.deleteNextWord(prevSimplified, nextSimplified)
+    }
+
+    /**
+     * 上屏后离线下一词联想（融合本地二元学习 + 缓存的基础词库前缀续词 + 高频起手词兜底）。
      */
     fun predictNextWords(prevSimplified: String, traditionalMode: Boolean, limit: Int = 14): List<PredictionItem> {
         if (prevSimplified.isEmpty() || prevSimplified.any { it.code !in 0x3400..0x9FFF }) return emptyList()
-        val dictFollowups = baseDict.queryNextWordCandidates(prevSimplified, 24)
+        val dictFollowups = synchronized(nextWordDictCache) {
+            nextWordDictCache[prevSimplified]
+        } ?: baseDict.queryNextWordCandidates(prevSimplified, 24).also { fetched ->
+            synchronized(nextWordDictCache) {
+                nextWordDictCache[prevSimplified] = fetched
+            }
+        }
         val userBigrams = userDict.queryNextWords(prevSimplified, 20)
         val merged = NextWordPredictor.rank(
             prevWord = prevSimplified,

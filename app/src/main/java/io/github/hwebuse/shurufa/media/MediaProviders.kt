@@ -37,10 +37,20 @@ class ChineseBqbProvider(
             return@withContext MediaResult.Error("读取本地表情索引失败：${it.message}")
         }
         val items = parseCachedIndex(jsonText, keyword.trim(), page)
-        MediaResult.Success(
-            items = items,
-            notice = if (items.isEmpty()) "本地索引未匹配到「$keyword」，可换个词或点右上刷新" else "本地匹配（搜索词未上传）"
-        )
+        val indexMeta = formatLocalIndexMeta(indexFile, jsonText)
+        val notice = if (items.isEmpty()) {
+            "本地索引未匹配到「$keyword」，可换个词或点右上刷新"
+        } else {
+            "本地匹配（搜索词未上传）· $indexMeta"
+        }
+        MediaResult.Success(items = items, notice = notice)
+    }
+
+    private fun formatLocalIndexMeta(indexFile: File, jsonText: String): String {
+        val count = runCatching { JSONObject(jsonText).optJSONArray("data")?.length() ?: 0 }.getOrDefault(0)
+        val date = java.text.SimpleDateFormat("MM-dd", java.util.Locale.getDefault())
+            .format(java.util.Date(indexFile.lastModified()))
+        return "${count}条/$date"
     }
 
     suspend fun refreshIndex(): MediaResult = withContext(Dispatchers.IO) {

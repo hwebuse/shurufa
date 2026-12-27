@@ -96,4 +96,34 @@ object SyncMerger {
         }
         return map.values.toList()
     }
+
+    fun mergeNextWords(
+        local: List<UserDictHelper.NextWordRecord>,
+        remote: List<UserDictHelper.NextWordRecord>
+    ): List<UserDictHelper.NextWordRecord> {
+        val map = LinkedHashMap<String, UserDictHelper.NextWordRecord>()
+        for (r in local) map["${r.prevWord}\u0000${r.nextWord}"] = r
+        for (rem in remote) {
+            val k = "${rem.prevWord}\u0000${rem.nextWord}"
+            val loc = map[k]
+            if (loc == null) {
+                map[k] = rem
+                continue
+            }
+            map[k] = when {
+                loc.deleted && !rem.deleted -> if (loc.updatedTs >= rem.updatedTs) loc else rem
+                !loc.deleted && rem.deleted -> if (rem.updatedTs >= loc.updatedTs) rem else loc
+                loc.deleted && rem.deleted -> if (rem.updatedTs >= loc.updatedTs) rem else loc
+                else -> UserDictHelper.NextWordRecord(
+                    prevWord = loc.prevWord,
+                    nextWord = loc.nextWord,
+                    freq = maxOf(loc.freq, rem.freq),
+                    lastUsedTs = maxOf(loc.lastUsedTs, rem.lastUsedTs),
+                    updatedTs = maxOf(loc.updatedTs, rem.updatedTs),
+                    deleted = false
+                )
+            }
+        }
+        return map.values.toList()
+    }
 }

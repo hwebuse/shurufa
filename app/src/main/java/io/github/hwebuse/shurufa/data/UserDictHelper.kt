@@ -17,6 +17,12 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
     DB_VERSION
 ) {
 
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        // 开启 WAL 模式，减少输入法后台线程与设置页并发读写时的 SQLITE_BUSY 锁冲突
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
@@ -53,17 +59,26 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
                 next_word TEXT NOT NULL,
                 freq INTEGER NOT NULL DEFAULT 1,
                 last_used_ts INTEGER NOT NULL,
+                updated_ts INTEGER NOT NULL DEFAULT 0,
+                deleted INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (prev_word, next_word)
             )
             """.trimIndent()
         )
         db.execSQL(
-            "CREATE INDEX IF NOT EXISTS idx_next_word_prev ON next_word_freq(prev_word, freq DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_next_word_prev ON next_word_freq(prev_word, deleted, freq DESC)"
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
+        if (oldVersion < 3) {
+            runCatching { db.execSQL("ALTER TABLE next_word_freq ADD COLUMN updated_ts INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("ALTER TABLE next_word_freq ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0") }
+            runCatching { db.execSQL("UPDATE next_word_freq SET updated_ts = last_used_ts WHERE updated_ts = 0") }
+            runCatching { db.execSQL("DROP INDEX IF EXISTS idx_next_word_prev") }
+            runCatching { db.execSQL("CREATE INDEX IF NOT EXISTS idx_next_word_prev ON next_word_freq(prev_word, deleted, freq DESC)") }
+        }
     }
 
     fun recordCommit(mode: String, code: String, word: String, nowMs: Long = System.currentTimeMillis()) {
@@ -241,6 +256,15 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
+    data class NextWordRecord(
+        val prevWord: String,
+        val nextWord: String,
+        val freq: Int,
+        val lastUsedTs: Long,
+        val updatedTs: Long,
+        val deleted: Boolean
+    )
+
     fun recordNextWord(prevWord: String, nextWord: String, nowMs: Long = System.currentTimeMillis()) {
         if (prevWord.isEmpty() || nextWord.isEmpty()) return
         val db = writableDatabase
@@ -248,7 +272,7 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
         try {
             var existingFreq = 0
             db.rawQuery(
-                "SELECT freq FROM next_word_freq WHERE prev_word = ? AND next_word = ?",
+                "SELECT freq FROM next_word_freq WHERE prev_word = ? AND next_word = ? AND deleted = 0",
                 arrayOf(prevWord, nextWord)
             ).use { c ->
                 if (c.moveToFirst()) existingFreq = c.getInt(0)
@@ -258,6 +282,8 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
                 put("next_word", nextWord)
                 put("freq", existingFreq + 1)
                 put("last_used_ts", nowMs)
+                put("updated_ts", nowMs)
+                put("deleted", 0)
             }
             db.insertWithOnConflict("next_word_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
@@ -266,11 +292,24 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
+    fun deleteNextWord(prevWord: String, nextWord: String, nowMs: Long = System.currentTimeMillis()) {
+        if (prevWord.isEmpty() || nextWord.isEmpty()) return
+        val cv = ContentValues().apply {
+            put("prev_word", prevWord)
+            put("next_word", nextWord)
+            put("freq", 0)
+            put("last_used_ts", 0L)
+            put("updated_ts", nowMs)
+            put("deleted", 1)
+        }
+        writableDatabase.insertWithOnConflict("next_word_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     fun queryNextWords(prevWord: String, limit: Int = 20): List<Pair<String, Pair<Int, Long>>> {
         if (prevWord.isEmpty()) return emptyList()
         val out = ArrayList<Pair<String, Pair<Int, Long>>>()
         readableDatabase.rawQuery(
-            "SELECT next_word, freq, last_used_ts FROM next_word_freq WHERE prev_word = ? ORDER BY freq DESC, last_used_ts DESC LIMIT ?",
+            "SELECT next_word, freq, last_used_ts FROM next_word_freq WHERE prev_word = ? AND deleted = 0 ORDER BY freq DESC, last_used_ts DESC LIMIT ?",
             arrayOf(prevWord, limit.toString())
         ).use { c ->
             while (c.moveToNext()) {
@@ -281,8 +320,51 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
     }
 
     fun countNextWordEntries(): Int {
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM next_word_freq", null).use { c ->
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM next_word_freq WHERE deleted = 0", null).use { c ->
             return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    fun exportAllNextWords(): List<NextWordRecord> {
+        val out = ArrayList<NextWordRecord>()
+        readableDatabase.rawQuery(
+            "SELECT prev_word, next_word, freq, last_used_ts, updated_ts, deleted FROM next_word_freq",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    NextWordRecord(
+                        prevWord = c.getString(0),
+                        nextWord = c.getString(1),
+                        freq = c.getInt(2),
+                        lastUsedTs = c.getLong(3),
+                        updatedTs = c.getLong(4),
+                        deleted = c.getInt(5) != 0
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun replaceNextWords(records: List<NextWordRecord>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (r in records) {
+                val cv = ContentValues().apply {
+                    put("prev_word", r.prevWord)
+                    put("next_word", r.nextWord)
+                    put("freq", r.freq)
+                    put("last_used_ts", r.lastUsedTs)
+                    put("updated_ts", r.updatedTs)
+                    put("deleted", if (r.deleted) 1 else 0)
+                }
+                db.insertWithOnConflict("next_word_freq", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 
@@ -295,7 +377,13 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
             put("deleted", 1)
         }
         writableDatabase.update("user_freq", cv, "deleted = 0", null)
-        writableDatabase.delete("next_word_freq", null, null)
+        val nwCv = ContentValues().apply {
+            put("freq", 0)
+            put("last_used_ts", 0L)
+            put("updated_ts", nowMs)
+            put("deleted", 1)
+        }
+        writableDatabase.update("next_word_freq", nwCv, "deleted = 0", null)
     }
 
     data class CustomPhraseRecord(
@@ -384,6 +472,6 @@ class UserDictHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DB_NAME = "user_dict.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }

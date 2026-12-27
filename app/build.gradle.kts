@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.hwebuse.shurufa"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.2.1"
+        versionCode = 12
+        versionName = "1.3.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -47,8 +47,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }

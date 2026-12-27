@@ -12,6 +12,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import coil.request.Disposable
 import coil.request.ImageRequest
 import io.github.hwebuse.shurufa.config.ImeConfig
 import io.github.hwebuse.shurufa.config.KeyboardPalette
@@ -52,6 +53,7 @@ class MediaSearchPanelView(context: Context) : LinearLayout(context) {
     private var currentKeyword: String = ""
     private var statusMessage: String = "点击上方搜索框，或选快捷热词发起搜索（仅手动触发联网）"
     private var currentItems: List<MediaItem> = emptyList()
+    private val activeDisposables = ArrayList<Disposable>()
 
     private val searchBar = LinearLayout(context).apply {
         orientation = HORIZONTAL
@@ -279,7 +281,21 @@ class MediaSearchPanelView(context: Context) : LinearLayout(context) {
         }
     }
 
+    /** 关闭面板或刷新网格时立即取消上一批在途图片请求，节省流量与内存。 */
+    fun cancelPendingLoads() {
+        for (d in activeDisposables) {
+            runCatching { d.dispose() }
+        }
+        activeDisposables.clear()
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelPendingLoads()
+        super.onDetachedFromWindow()
+    }
+
     private fun rebuildGrid() {
+        cancelPendingLoads()
         gridContainer.removeAllViews()
         if (statusMessage.isNotEmpty() && currentItems.isEmpty()) {
             val tv = TextView(context).apply {
@@ -341,7 +357,7 @@ class MediaSearchPanelView(context: Context) : LinearLayout(context) {
                     .size(240, 240)
                     .target(iv)
                     .build()
-                loader.enqueue(req)
+                activeDisposables.add(loader.enqueue(req))
 
                 row.addView(iv, LayoutParams(0, cellH, 1f).apply {
                     if (c < cols - 1) marginEnd = gap

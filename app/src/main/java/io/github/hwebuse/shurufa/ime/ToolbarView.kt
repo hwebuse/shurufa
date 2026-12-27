@@ -41,6 +41,7 @@ class ToolbarView(context: Context) : View(context) {
         fun onCandidateLongPressed(candidate: Candidate)
         fun onToggleExpandCandidates()
         fun onPredictionSelected(item: PredictionItem)
+        fun onPredictionLongPressed(item: PredictionItem)
         fun onDismissPredictions()
         fun onSearchSubmitClicked()
         fun onSearchCancelClicked()
@@ -621,11 +622,22 @@ class ToolbarView(context: Context) : View(context) {
                 downX = event.x
                 lastX = event.x
                 draggingCandidates = false
+                longPressFired = false
                 pressedExpand = expandBtnRect.contains(event.x, event.y)
                 pressedPrediction = null
                 if (!pressedExpand && candViewport.contains(event.x, event.y)) {
                     val localX = event.x - candViewport.left + scrollXOffset
                     pressedPrediction = predChips.firstOrNull { localX >= it.rect.left && localX <= it.rect.right }?.item
+                    pressedPrediction?.let { pred ->
+                        val r = Runnable {
+                            if (!draggingCandidates) {
+                                longPressFired = true
+                                listener?.onPredictionLongPressed(pred)
+                            }
+                        }
+                        longPressRunnable = r
+                        mainHandler.postDelayed(r, 480L)
+                    }
                 }
                 invalidate()
                 return true
@@ -635,6 +647,8 @@ class ToolbarView(context: Context) : View(context) {
                 val dxTotal = event.x - downX
                 if (!draggingCandidates && abs(dxTotal) > 8f * density) {
                     draggingCandidates = true
+                    longPressRunnable?.let(mainHandler::removeCallbacks)
+                    longPressRunnable = null
                     pressedPrediction = null
                 }
                 if (draggingCandidates && maxScroll > 0f) {
@@ -646,20 +660,25 @@ class ToolbarView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                longPressRunnable?.let(mainHandler::removeCallbacks)
+                longPressRunnable = null
                 val closeHit = pressedExpand
                 val predHit = pressedPrediction
                 val dragged = draggingCandidates
+                val longPressed = longPressFired
                 pressedExpand = false
                 pressedPrediction = null
                 draggingCandidates = false
                 invalidate()
                 when {
                     closeHit && expandBtnRect.contains(event.x, event.y) -> listener?.onDismissPredictions()
-                    !dragged && predHit != null -> listener?.onPredictionSelected(predHit)
+                    !dragged && !longPressed && predHit != null -> listener?.onPredictionSelected(predHit)
                 }
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                longPressRunnable?.let(mainHandler::removeCallbacks)
+                longPressRunnable = null
                 pressedExpand = false
                 pressedPrediction = null
                 draggingCandidates = false

@@ -3,6 +3,7 @@ package io.github.hwebuse.shurufa.sync
 import android.content.Context
 import android.util.Base64
 import io.github.hwebuse.shurufa.config.ImePreferences
+import io.github.hwebuse.shurufa.config.KeyboardThemePreset
 import io.github.hwebuse.shurufa.config.OneHandMode
 import io.github.hwebuse.shurufa.data.ClipboardDbHelper
 import io.github.hwebuse.shurufa.data.ClipboardItem
@@ -54,7 +55,8 @@ class GitHubSyncManager(
                 FILE_CUSTOM_PHRASES to encodeCustomPhrases(userDb.exportAllCustomPhrases()),
                 FILE_PINNED_CLIPS to encodePinnedClips(clipDb.listPinnedOnly()),
                 FILE_SETTINGS to encodeSafeSettings(),
-                FILE_FAV_STICKERS to encodeFavoriteStickers(favDb.listAllIncludingDeleted())
+                FILE_FAV_STICKERS to encodeFavoriteStickers(favDb.listAllIncludingDeleted()),
+                FILE_NEXT_WORDS to encodeNextWords(userDb.exportAllNextWords())
             )
             val encryptedTag = if (passphrase.isNullOrBlank()) "明文私有仓" else "AES-256-GCM 端到端加密"
             for ((name, plainJson) in files) {
@@ -63,7 +65,7 @@ class GitHubSyncManager(
                 val err = putRemoteFile(repo, name, payload, existingSha, pat, "sync: update $name")
                 if (err != null) return@withContext SyncSummary(false, err)
             }
-            SyncSummary(true, "已上传 5 份同步文件至 $repo（$encryptedTag）")
+            SyncSummary(true, "已上传 ${files.size} 份同步文件至 $repo（$encryptedTag）")
         } catch (e: Exception) {
             SyncSummary(false, "上传失败：${e.message ?: "未知错误"}")
         } finally {
@@ -117,6 +119,13 @@ class GitHubSyncManager(
                 val plain = SyncCrypto.unwrapIfEncrypted(raw, passphrase)
                 val merged = SyncMerger.mergeFavoriteStickers(favDb.listAllIncludingDeleted(), decodeFavoriteStickers(plain))
                 favDb.upsertMerged(merged)
+                mergedFiles++
+            }
+            // 6. next_word_freq.json（本地二元联想学习）
+            getRemoteFile(repo, FILE_NEXT_WORDS, pat).content?.let { raw ->
+                val plain = SyncCrypto.unwrapIfEncrypted(raw, passphrase)
+                val merged = SyncMerger.mergeNextWords(userDb.exportAllNextWords(), decodeNextWords(plain))
+                userDb.replaceNextWords(merged)
                 mergedFiles++
             }
 
@@ -299,6 +308,7 @@ class GitHubSyncManager(
             .put("pushCommit5", c.pushCommit5Code)
             .put("showWubiHint", c.showWubiReverseHint)
             .put("nextWordPred", c.nextWordPredictionEnabled)
+            .put("keyboardTheme", c.keyboardThemePreset.value)
             .put("swipeOverrides", c.swipeSymbolMap.serializeOverrides())
             .toString()
     }
@@ -321,6 +331,7 @@ class GitHubSyncManager(
         if (o.has("pushCommit5")) prefs.setPushCommit5Code(o.getBoolean("pushCommit5"))
         if (o.has("showWubiHint")) prefs.setShowWubiReverseHint(o.getBoolean("showWubiHint"))
         if (o.has("nextWordPred")) prefs.setNextWordPredictionEnabled(o.getBoolean("nextWordPred"))
+        if (o.has("keyboardTheme")) prefs.setKeyboardThemePreset(KeyboardThemePreset.fromValue(o.getInt("keyboardTheme")))
         if (o.has("swipeOverrides")) prefs.setSwipeSymbolOverridesRaw(o.getString("swipeOverrides"))
     }
 
@@ -357,6 +368,41 @@ class GitHubSyncManager(
         }
     }
 
+    private fun encodeNextWords(list: List<UserDictHelper.NextWordRecord>): String {
+        val arr = JSONArray()
+        for (r in list) {
+            arr.put(
+                JSONObject()
+                    .put("prev", r.prevWord)
+                    .put("next", r.nextWord)
+                    .put("freq", r.freq)
+                    .put("lastUsedTs", r.lastUsedTs)
+                    .put("updatedTs", r.updatedTs)
+                    .put("deleted", r.deleted)
+            )
+        }
+        return JSONObject().put("items", arr).toString()
+    }
+
+    private fun decodeNextWords(jsonText: String): List<UserDictHelper.NextWordRecord> {
+        val arr = JSONObject(jsonText).optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                add(
+                    UserDictHelper.NextWordRecord(
+                        prevWord = o.getString("prev"),
+                        nextWord = o.getString("next"),
+                        freq = o.optInt("freq", 1),
+                        lastUsedTs = o.optLong("lastUsedTs", 0L),
+                        updatedTs = o.optLong("updatedTs", 0L),
+                        deleted = o.optBoolean("deleted", false)
+                    )
+                )
+            }
+        }
+    }
+
     companion object {
         const val DEFAULT_DATA_REPO = "hwebuse/shurufa_data"
         private const val FILE_USER_FREQ = "user_freq.json"
@@ -364,5 +410,6 @@ class GitHubSyncManager(
         private const val FILE_PINNED_CLIPS = "pinned_clips.json"
         private const val FILE_SETTINGS = "settings.json"
         private const val FILE_FAV_STICKERS = "favorite_stickers.json"
+        private const val FILE_NEXT_WORDS = "next_word_freq.json"
     }
 }

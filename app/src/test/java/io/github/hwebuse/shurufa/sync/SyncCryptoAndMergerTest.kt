@@ -80,4 +80,20 @@ class SyncCryptoAndMergerTest {
         )
         assertTrue(stickers.single().deleted)
     }
+
+    @Test
+    fun mergeNextWords_respectsMaxFreqAndSoftDeleteTombstones() {
+        val local = listOf(
+            UserDictHelper.NextWordRecord("你", "好", freq = 3, lastUsedTs = 100L, updatedTs = 100L, deleted = false),
+            UserDictHelper.NextWordRecord("你", "错", freq = 0, lastUsedTs = 0L, updatedTs = 500L, deleted = true)
+        )
+        val remote = listOf(
+            UserDictHelper.NextWordRecord("你", "好", freq = 7, lastUsedTs = 300L, updatedTs = 300L, deleted = false),
+            UserDictHelper.NextWordRecord("你", "错", freq = 2, lastUsedTs = 200L, updatedTs = 200L, deleted = false)
+        )
+        val merged = SyncMerger.mergeNextWords(local, remote).associateBy { "${it.prevWord}->${it.nextWord}" }
+        assertEquals(7, merged["你->好"]!!.freq)
+        assertFalse(merged["你->好"]!!.deleted)
+        assertTrue(merged["你->错"]!!.deleted)
+    }
 }

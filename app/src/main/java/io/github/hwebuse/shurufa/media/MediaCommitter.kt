@@ -20,6 +20,7 @@ import io.github.hwebuse.shurufa.network.ShurufaHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 
@@ -35,12 +36,16 @@ object MediaCommitter {
 
     enum class CommitOutcome { COMMITTED_DIRECT, COPIED_TO_CLIPBOARD, FAILED }
 
+    const val MAX_SINGLE_IMAGE_BYTES = 10L * 1024L * 1024L // 单张表情上限 10 MB，防超大 GIF OOM
+    const val MAX_STICKER_CACHE_BYTES = 30L * 1024L * 1024L // stickers/ 目录 LRU 缓存上限 30 MB
+
     suspend fun downloadToCache(context: Context, imageUrl: String): DownloadedMedia? =
         withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "stickers").apply { mkdirs() }
             val key = sha256Hex(imageUrl)
-            // 优先复用已有缓存文件
+            // 优先复用已有缓存文件并刷新 LRU 时间戳
             dir.listFiles()?.firstOrNull { it.name.startsWith("$key.") && it.length() > 0L }?.let { cached ->
+                cached.setLastModified(System.currentTimeMillis())
                 val header = ByteArray(16)
                 cached.inputStream().use { it.read(header) }
                 val detected = detectImageMime(header)
@@ -53,17 +58,52 @@ object MediaCommitter {
             runCatching {
                 ShurufaHttpClient.client(context).newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext null
-                    val bytes = resp.body?.bytes() ?: return@withContext null
+                    val body = resp.body ?: return@withContext null
+                    if (body.contentLength() > MAX_SINGLE_IMAGE_BYTES) return@withContext null
+                    val bytes = readBytesLimited(body.byteStream(), MAX_SINGLE_IMAGE_BYTES)
+                        ?: return@withContext null
                     if (bytes.size < 12) return@withContext null
                     val detected = detectImageMime(bytes)
                         ?: guessFromHeader(resp.header("Content-Type"))
                         ?: ("image/jpeg" to "jpg")
                     val target = File(dir, "$key.${detected.second}")
                     target.writeBytes(bytes)
+                    evictCacheIfNeeded(dir, MAX_STICKER_CACHE_BYTES)
                     DownloadedMedia(target, detected.first, detected.second)
                 }
             }.getOrNull()
         }
+
+    /** 流式读取字节，超过上限立即中止返回 null，避免 OOM。 */
+    fun readBytesLimited(input: java.io.InputStream, maxBytes: Long): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** LRU 淘汰：按 lastModified 从旧到新删除，直到目录总大小 <= maxBytes。 */
+    fun evictCacheIfNeeded(dir: File, maxBytes: Long): Int {
+        val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return 0
+        var total = files.sumOf { it.length() }
+        var removed = 0
+        for (file in files) {
+            if (total <= maxBytes) break
+            val len = file.length()
+            if (file.delete()) {
+                total -= len
+                removed++
+            }
+        }
+        return removed
+    }
 
     fun commitToInput(
         context: Context,

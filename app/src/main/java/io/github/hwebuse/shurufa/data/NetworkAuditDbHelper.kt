@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.util.concurrent.atomic.AtomicInteger
 
 data class NetworkAuditEntry(
     val id: Long,
@@ -82,14 +83,16 @@ class NetworkAuditDbHelper(context: Context) : SQLiteOpenHelper(
                 put("error_msg", errorMsg)
             }
             db.insert("audit_logs", null, cv)
-            // 最多保留最近 500 条审计日志
-            db.execSQL(
-                """
-                DELETE FROM audit_logs WHERE id NOT IN (
-                    SELECT id FROM audit_logs ORDER BY id DESC LIMIT $MAX_LOGS
+            // 每 20 次写入再执行一次超过 500 条的清理，减少单次请求 SQLite 写放大
+            if (writeCounter.incrementAndGet() % PRUNE_EVERY_N == 0) {
+                db.execSQL(
+                    """
+                    DELETE FROM audit_logs WHERE id NOT IN (
+                        SELECT id FROM audit_logs ORDER BY id DESC LIMIT $MAX_LOGS
+                    )
+                    """.trimIndent()
                 )
-                """.trimIndent()
-            )
+            }
         }
     }
 
@@ -129,5 +132,7 @@ class NetworkAuditDbHelper(context: Context) : SQLiteOpenHelper(
         private const val DB_NAME = "network_audit.db"
         private const val DB_VERSION = 1
         private const val MAX_LOGS = 500
+        private const val PRUNE_EVERY_N = 20
+        private val writeCounter = AtomicInteger(0)
     }
 }
