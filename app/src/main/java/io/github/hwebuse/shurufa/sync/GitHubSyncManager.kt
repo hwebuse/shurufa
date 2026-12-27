@@ -39,10 +39,12 @@ class GitHubSyncManager(
 
     private data class RemoteFile(val content: String?, val sha: String?)
 
-    suspend fun uploadAll(repo: String = DEFAULT_DATA_REPO): SyncSummary = withContext(Dispatchers.IO) {
+    suspend fun uploadAll(repoInput: String = prefs.load().githubSyncRepo): SyncSummary = withContext(Dispatchers.IO) {
+        val repo = normalizeRepo(repoInput)
+            ?: return@withContext SyncSummary(false, "同步仓库格式不正确，请填写「用户名/仓库名」（如 alice/shurufa_data）")
         val pat = secureStore.getSecret(SecurePrefsStore.SECRET_GITHUB_PAT).orEmpty().trim()
         if (pat.isEmpty()) {
-            return@withContext SyncSummary(false, "请先填写仅授权 shurufa_data 的 Fine-grained PAT")
+            return@withContext SyncSummary(false, "请先填写仅授权 $repo 的 Fine-grained PAT（不用同步可直接忽略）")
         }
         val passphrase = secureStore.getSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE)
         val userDb = UserDictHelper(context)
@@ -75,10 +77,12 @@ class GitHubSyncManager(
         }
     }
 
-    suspend fun pullAndMerge(repo: String = DEFAULT_DATA_REPO): SyncSummary = withContext(Dispatchers.IO) {
+    suspend fun pullAndMerge(repoInput: String = prefs.load().githubSyncRepo): SyncSummary = withContext(Dispatchers.IO) {
+        val repo = normalizeRepo(repoInput)
+            ?: return@withContext SyncSummary(false, "同步仓库格式不正确，请填写「用户名/仓库名」（如 alice/shurufa_data）")
         val pat = secureStore.getSecret(SecurePrefsStore.SECRET_GITHUB_PAT).orEmpty().trim()
         if (pat.isEmpty()) {
-            return@withContext SyncSummary(false, "请先填写仅授权 shurufa_data 的 Fine-grained PAT")
+            return@withContext SyncSummary(false, "请先填写仅授权 $repo 的 Fine-grained PAT（不用同步可直接忽略）")
         }
         val passphrase = secureStore.getSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE)
         val userDb = UserDictHelper(context)
@@ -405,6 +409,20 @@ class GitHubSyncManager(
 
     companion object {
         const val DEFAULT_DATA_REPO = "hwebuse/shurufa_data"
+        private val REPO_SLUG_REGEX = Regex("^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+        /** 规范化并校验 GitHub 同步仓库地址（支持 owner/repo 或完整 https://github.com/owner/repo URL）。 */
+        fun normalizeRepo(raw: String): String? {
+            var s = raw.trim()
+            if (s.isEmpty()) return null
+            s = s.removePrefix("https://github.com/")
+                .removePrefix("http://github.com/")
+                .removePrefix("github.com/")
+                .trimEnd('/')
+                .removeSuffix(".git")
+            return s.takeIf { REPO_SLUG_REGEX.matches(it) }
+        }
+
         private const val FILE_USER_FREQ = "user_freq.json"
         private const val FILE_CUSTOM_PHRASES = "custom_phrases.json"
         private const val FILE_PINNED_CLIPS = "pinned_clips.json"

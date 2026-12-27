@@ -48,7 +48,8 @@ data class ImeConfig(
     val customSourceUrl: String = "",
     val customSourceJsonPath: String = "res",
     val extraImageHosts: String = "",
-    val allowHttpForCustomHost: Boolean = false
+    val allowHttpForCustomHost: Boolean = false,
+    val githubSyncRepo: String = "hwebuse/shurufa_data"
 ) {
     fun toQueryOptions(): QueryOptions = QueryOptions(
         mode = inputMode,
@@ -113,7 +114,9 @@ class ImePreferences(context: Context) {
         customSourceUrl = prefs.getString(KEY_CUSTOM_SOURCE_URL, "") ?: "",
         customSourceJsonPath = prefs.getString(KEY_CUSTOM_SOURCE_PATH, "res") ?: "res",
         extraImageHosts = prefs.getString(KEY_EXTRA_IMAGE_HOSTS, "") ?: "",
-        allowHttpForCustomHost = prefs.getBoolean(KEY_ALLOW_HTTP_CUSTOM, false)
+        allowHttpForCustomHost = prefs.getBoolean(KEY_ALLOW_HTTP_CUSTOM, false),
+        githubSyncRepo = prefs.getString(KEY_GITHUB_SYNC_REPO, "hwebuse/shurufa_data")?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: "hwebuse/shurufa_data"
     )
 
     fun setHeightScalePercent(value: Int) =
@@ -208,6 +211,9 @@ class ImePreferences(context: Context) {
     fun setAllowHttpForCustomHost(value: Boolean) =
         prefs.edit().putBoolean(KEY_ALLOW_HTTP_CUSTOM, value).apply()
 
+    fun setGithubSyncRepo(value: String) =
+        prefs.edit().putString(KEY_GITHUB_SYNC_REPO, value.trim()).apply()
+
     fun setSwipeSymbolOverride(key: Char, symbol: String) {
         val updated = load().swipeSymbolMap.withOverride(key, symbol)
         prefs.edit().putString(KEY_SWIPE_OVERRIDES, updated.serializeOverrides()).apply()
@@ -275,5 +281,6 @@ class ImePreferences(context: Context) {
         private const val KEY_CUSTOM_SOURCE_PATH = "media_custom_json_path"
         private const val KEY_EXTRA_IMAGE_HOSTS = "media_extra_hosts"
         private const val KEY_ALLOW_HTTP_CUSTOM = "media_allow_http_custom"
+        private const val KEY_GITHUB_SYNC_REPO = "github_sync_repo"
     }
 }

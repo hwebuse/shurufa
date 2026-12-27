@@ -4,11 +4,12 @@
 
 - **公有源码仓**：https://github.com/hwebuse/shurufa
 - **安装包下载**：前往 [Releases](https://github.com/hwebuse/shurufa/releases) 直接下载正式签名 `.apk`（无需登录 GitHub、无需解压，同私钥签名可覆盖升级保留全部本地词频与设置）
-- **个人私有同步仓**：`hwebuse/shurufa_data`（Private；仅在你填入 Fine-grained PAT 并手动点击「立即上传」后才会写入加密数据）
+- **数据存储（默认 100% 本地）**：所有词频、自造词、联想学习、自定义短语与键盘设置均**只保存在你自己的手机本地**；普通用户下载 APK 安装即用，**无需配置任何 GitHub 仓库或 Token**。
+- **跨设备同步（可选，自带私有仓）**：如需多设备同步，可在 GitHub 新建**你自己的 Private 仓库**（例如 `你的用户名/shurufa_data`），在「设置 → 联网 → GitHub 私有仓同步（可选）」里将仓库框改成你的地址并填入仅授权该仓的 Fine-grained PAT（默认填入的 `hwebuse/shurufa_data` 仅为作者个人默认示例，无授权无法读写）。**不配置只是没有跨设备同步功能，对打字、词库、搜图等没有任何影响。**
 
 ---
 
-## 全部开发阶段已完成（`v1.3.0`）
+## 全部开发阶段已完成（`v1.3.1`）
 
 - [x] **阶段 0**：需求规格确认（`SPEC.md` 仅本地维护、不上传至 GitHub）、密钥隔离与初始化脚本（`release.jks` 存仓库外部）、私有同步仓创建
 - [x] **阶段 1（`v0.1.0`）**：Gradle Kotlin DSL 骨架、GitHub Actions 云端自动签名编译、纯 Canvas 26 键/数字键盘、空格滑移光标、退格左滑快删 + 3 秒撤销、密码框隐私熔断、MIUI 14 底部安全区与高度实时预览
@@ -34,6 +35,9 @@
     - **缓存治理与 R8 瘦身**：`stickers/` 增加 **30 MB LRU 自动淘汰** 与单图 **10 MB 流式上限**；切图/关面板主动释放 Coil `Disposable`；应用内更新残留 APK 自动清理且下载支持**随时取消**；Release 开启 **R8 代码混淆与资源裁剪**
     - **联想同步与单条重置**：`next_word_freq` 升级软删除墓碑列（`DB_VERSION = 3`），新增第 6 份同步文件 **`next_word_freq.json`**；支持**长按联想词单独重置**误点搭配
     - **素雅配色预设 & 设置页模块化**：新增 5 套素雅主题（`默认 / 素纸 / 雾灰 / 纯黑 OLED / 莫奈动态取色`），并随 `settings.json` 同步；`SettingsActivity.kt` 拆分为 `ui/settings/` 6 个清晰子模块；切回设置页自动刷新词频/联想/缓存统计
+  - **`v1.3.1` 可自定义私有同步仓地址与用户说明优化**：
+    - 设置页「联网 → GitHub 私有仓同步（可选）」新增**可编辑同步仓库输入框**（默认保留 `hwebuse/shurufa_data`，支持粘贴完整 GitHub URL 自动提取，校验 `用户名/仓库名` 格式；其他用户改为自己的 Private 仓库即可）
+    - 明确说明所有配置默认存于本地，不配同步仓和 PAT 仅不能跨设备同步，不影响正常使用
   - **GitHub 私有仓双向同步**（`hwebuse/shurufa_data`）：Android Keystore 加密保存 Fine-grained PAT、可选 **PBKDF2WithHmacSHA256 (100,000 次) + AES-256-GCM** 端到端加密、软删除防回弹智能合并；**严禁同步普通剪贴板历史、基础大词库与任何密钥**
   - **应用内手动检查更新**：调用 GitHub Releases API 对比语义化版本、下载并校验 **SHA-256** 后唤起系统安装器覆盖升级（保留全部本地词频与设置）
   - **MIUI 14 / HyperOS 首次引导页**：实时检测启用/默认状态，一键跳转 MIUI 省电策略页（优雅回退应用详情页）

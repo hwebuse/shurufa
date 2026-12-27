@@ -56,9 +56,10 @@ internal fun NetworkTabContent(
     var customUrl by remember { mutableStateOf(config.customSourceUrl) }
     var customPath by remember { mutableStateOf(config.customSourceJsonPath) }
     var extraHosts by remember { mutableStateOf(config.extraImageHosts) }
+    var syncRepo by remember { mutableStateOf(config.githubSyncRepo) }
     var githubPat by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_GITHUB_PAT).orEmpty()) }
     var syncPassphrase by remember { mutableStateOf(secureStore.getSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE).orEmpty()) }
-    var syncStatus by remember { mutableStateOf("仅手动触发同步；绝不同步普通剪贴板与密钥") }
+    var syncStatus by remember { mutableStateOf("默认全部数据仅存本地；不配置同步不影响正常打字使用") }
     var syncBusy by remember { mutableStateOf(false) }
 
     SectionCard(title = "表情包搜图与网络透明审计") {
@@ -225,17 +226,32 @@ internal fun NetworkTabContent(
         }
     }
 
-    SectionCard(title = "GitHub 私有仓同步（hwebuse/shurufa_data）") {
+    SectionCard(title = "GitHub 私有仓同步（可选）") {
         Text(
-            "同步 6 份文件：user_freq、custom_phrases、next_word_freq（联想学习）、置顶剪贴板、非敏感设置与收藏表情元数据；严禁同步普通剪贴板历史、基础大词库和任何密钥。",
+            "所有词频、自造词、联想与设置默认只保存在手机本地；不配置仅不能跨设备同步，不影响正常使用。其他人如需同步，将下方仓库改成你自己的 Private 仓库并填入对应 PAT 即可。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(6.dp))
+        Text(
+            "同步 6 份文件：user_freq、custom_phrases、next_word_freq、置顶剪贴板、非敏感设置与收藏表情元数据；绝不同步普通剪贴板历史、基础大词库和任何密钥。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = syncRepo,
+            onValueChange = { syncRepo = it },
+            label = { Text("私有同步仓库（用户名/仓库名，支持粘贴 URL）") },
+            placeholder = { Text("例如：alice/shurufa_data") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(4.dp))
         OutlinedTextField(
             value = githubPat,
             onValueChange = { githubPat = it },
-            label = { Text("Fine-grained PAT（仅授 shurufa_data 读写权限）") },
+            label = { Text("Fine-grained PAT（仅授该私有仓读写权限）") },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -250,11 +266,18 @@ internal fun NetworkTabContent(
             modifier = Modifier.fillMaxWidth()
         )
         TextButton(onClick = {
+            val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
+            if (normalized == null) {
+                syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
+                return@TextButton
+            }
+            syncRepo = normalized
+            onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
             secureStore.putSecret(SecurePrefsStore.SECRET_GITHUB_PAT, githubPat.trim())
             secureStore.putSecret(SecurePrefsStore.SECRET_SYNC_PASSPHRASE, syncPassphrase.trim())
-            syncStatus = "已加密保存至本地 Android Keystore"
+            syncStatus = "已保存：$normalized（凭据加密存本地 Keystore）"
         }) {
-            Text("安全保存同步凭据")
+            Text("安全保存同步配置")
         }
         Text(syncStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(6.dp))
@@ -265,10 +288,17 @@ internal fun NetworkTabContent(
             Button(
                 enabled = !syncBusy,
                 onClick = {
+                    val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
+                    if (normalized == null) {
+                        syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
+                        return@Button
+                    }
+                    syncRepo = normalized
+                    onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
                     syncBusy = true
-                    syncStatus = "正在上传至 hwebuse/shurufa_data…"
+                    syncStatus = "正在上传至 $normalized…"
                     scope.launch {
-                        val res = syncManager.uploadAll()
+                        val res = syncManager.uploadAll(normalized)
                         syncStatus = res.message
                         syncBusy = false
                     }
@@ -278,10 +308,17 @@ internal fun NetworkTabContent(
             OutlinedButton(
                 enabled = !syncBusy,
                 onClick = {
+                    val normalized = GitHubSyncManager.normalizeRepo(syncRepo)
+                    if (normalized == null) {
+                        syncStatus = "仓库格式不正确，请填写「用户名/仓库名」"
+                        return@OutlinedButton
+                    }
+                    syncRepo = normalized
+                    onConfigUpdate { prefs.setGithubSyncRepo(normalized) }
                     syncBusy = true
                     syncStatus = "正在拉取并智能合并…"
                     scope.launch {
-                        val res = syncManager.pullAndMerge()
+                        val res = syncManager.pullAndMerge(normalized)
                         syncStatus = res.message
                         syncBusy = false
                         onSyncCompleted()

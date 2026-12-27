@@ -96,4 +96,14 @@ class SyncCryptoAndMergerTest {
         assertFalse(merged["你->好"]!!.deleted)
         assertTrue(merged["你->错"]!!.deleted)
     }
+
+    @Test
+    fun normalizeRepo_acceptsSlugAndFullUrlAndRejectsInvalid() {
+        assertEquals("alice/shurufa_data", GitHubSyncManager.normalizeRepo("alice/shurufa_data"))
+        assertEquals("alice/my-sync", GitHubSyncManager.normalizeRepo("https://github.com/alice/my-sync.git/"))
+        assertEquals("hwebuse/shurufa_data", GitHubSyncManager.normalizeRepo("github.com/hwebuse/shurufa_data"))
+        assertEquals(null, GitHubSyncManager.normalizeRepo(""))
+        assertEquals(null, GitHubSyncManager.normalizeRepo("onlyname"))
+        assertEquals(null, GitHubSyncManager.normalizeRepo("alice/repo/extra"))
+    }
 }
