@@ -22,6 +22,7 @@ import io.github.hwebuse.shurufa.data.ClipboardDbHelper
 import io.github.hwebuse.shurufa.data.ClipboardFilter
 import io.github.hwebuse.shurufa.data.FavoriteStickersDbHelper
 import io.github.hwebuse.shurufa.engine.Candidate
+import io.github.hwebuse.shurufa.engine.CandidateSource
 import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.engine.PredictionItem
 import io.github.hwebuse.shurufa.engine.ShurufaEngine
@@ -46,7 +47,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Shurufa 核心输入法服务（阶段 3：五拼混输 + OpenCC + 离线防刷屏剪贴板 + 编辑面板 + 本地 Emoji/符号 + MIUI 14 适配 + 密码框隐私熔断）。
+ * 素键手机输入法核心服务（五拼混输 + 动态日期/时间 + OpenCC + 离线剪贴板 + 编辑面板 + Emoji/符号/搜图 + MIUI 适配 + 密码框隐私熔断）。
  */
 class ShurufaInputMethodService :
     InputMethodService(),
