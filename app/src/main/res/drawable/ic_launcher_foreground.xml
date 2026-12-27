@@ -1,19 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal rounded keycap frame -->
+    <!-- 半透明玻璃悬浮键面板（严格处于 66x66 安全区内） -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M27,34 C27,30.13 30.13,27 34,27 L74,27 C77.87,27 81,30.13 81,34 L81,68 C81,71.87 77.87,75 74,75 L34,75 C30.13,75 27,71.87 27,68 Z" />
-    <!-- Top keycap inner face (subtle bevel) -->
+        android:pathData="M35,41 L73,41 A14,14 0 0 1 87,55 L87,67 A14,14 0 0 1 73,81 L35,81 A14,14 0 0 1 21,67 L21,55 A14,14 0 0 1 35,41 Z"
+        android:fillColor="#26FFFFFF"
+        android:strokeColor="#57FFFFFF"
+        android:strokeWidth="1.4" />
+
+    <!-- 四颗柔亮圆珠按键 -->
     <path
-        android:fillColor="#F0F5FF"
-        android:pathData="M31,35 C31,32.79 32.79,31 35,31 L73,31 C75.21,31 77,32.79 77,35 L77,63 C77,65.21 75.21,67 73,67 L35,67 C32.79,67 31,65.21 31,63 Z" />
-    <!-- Stylized "S" / key matrix dots representing keyboard -->
+        android:pathData="M31.4,54 A3.6,3.6 0 1 0 38.6,54 A3.6,3.6 0 1 0 31.4,54 Z"
+        android:fillColor="#EBFFFFFF" />
     <path
-        android:fillColor="#2F6BFF"
-        android:pathData="M38,40 h6 v6 h-6 z M47,40 h6 v6 h-6 z M56,40 h6 v6 h-6 z M65,40 h5 v6 h-5 z M41,49 h6 v6 h-6 z M50,49 h6 v6 h-6 z M59,49 h6 v6 h-6 z M41,58 h26 v5 h-26 z" />
+        android:pathData="M43.4,54 A3.6,3.6 0 1 0 50.6,54 A3.6,3.6 0 1 0 43.4,54 Z"
+        android:fillColor="#EBFFFFFF" />
+    <path
+        android:pathData="M55.4,54 A3.6,3.6 0 1 0 62.6,54 A3.6,3.6 0 1 0 55.4,54 Z"
+        android:fillColor="#EBFFFFFF" />
+    <path
+        android:pathData="M67.4,54 A3.6,3.6 0 1 0 74.6,54 A3.6,3.6 0 1 0 67.4,54 Z"
+        android:fillColor="#EBFFFFFF" />
+
+    <!-- 极光渐变空格胶囊条 -->
+    <path android:pathData="M36.5,63 L71.5,63 A3.5,3.5 0 0 1 75,66.5 L75,66.5 A3.5,3.5 0 0 1 71.5,70 L36.5,70 A3.5,3.5 0 0 1 33,66.5 L33,66.5 A3.5,3.5 0 0 1 36.5,63 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="66.5"
+                android:endX="75"
+                android:endY="66.5">
+                <item android:offset="0" android:color="#FF7FD1E8" />
+                <item android:offset="0.55" android:color="#FFA69CFF" />
+                <item android:offset="1" android:color="#FFF6B8D8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 右上方安静四角星芒（内收确保圆形蒙版不裁切） -->
+    <path
+        android:pathData="M75,24 L76.8,29.2 L82,31 L76.8,32.8 L75,38 L73.2,32.8 L68,31 L73.2,29.2 Z"
+        android:fillColor="#FFFBE8A6" />
 </vector>

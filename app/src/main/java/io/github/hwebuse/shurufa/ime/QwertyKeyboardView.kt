@@ -349,7 +349,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
                         mainTextPaint.textSize = if (isLandscape) 11f * density else 12.5f * density
                         mainTextPaint.color = palette.hintText
                         val label = when {
-                            passwordMode -> "Shurufa · 无联想"
+                            passwordMode -> "素键 · 无联想"
                             effectiveChineseMode -> "空格 · 滑移光标"
                             else -> "Space · 滑移光标"
                         }

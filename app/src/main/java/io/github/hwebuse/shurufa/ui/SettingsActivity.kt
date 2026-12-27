@@ -235,7 +235,7 @@ private fun SettingsScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text("Shurufa 输入法设置", fontWeight = FontWeight.SemiBold)
+                        Text("素键手机输入法设置", fontWeight = FontWeight.SemiBold)
                         Text(
                             "v${BuildConfig.VERSION_NAME} · 纯 Kotlin 开源离线版",
                             style = MaterialTheme.typography.labelSmall,

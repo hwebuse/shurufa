@@ -170,7 +170,7 @@ internal fun SystemTabContent(
         Text("版本：v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Shurufa v${BuildConfig.VERSION_NAME}：打字/词库/简繁/剪贴板/编辑/Emoji/联想 100% 离线；仅在主动触发「搜图 / 同步 GitHub / 检查更新」时联网，并强制经过 OkHttp 白名单与本地审计日志。零统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
+            "素键手机输入法 v${BuildConfig.VERSION_NAME}：86 五笔 + 全拼混输，打字/词库/简繁/剪贴板/编辑/Emoji/联想 100% 离线；仅在主动触发「搜图 / 同步 GitHub / 检查更新」时联网，并强制经过 OkHttp 白名单与本地审计日志。零统计、零埋点、零广告、零 C++/NDK 黑盒引擎。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary
         )
