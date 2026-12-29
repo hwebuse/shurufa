@@ -44,4 +44,24 @@ class CandidateRankerTest {
         val pinnedRank = CandidateRanker.rank("g", pinnedCandidates, QueryOptions(mode = InputMode.MIXED, protectLevel1 = true), nowMs = now)
         assertEquals("王", pinnedRank[0].word)
     }
+
+    @Test
+    fun prefixDynamicFreqAndPin_reorderWithinPrefixWithoutHijackingExact() {
+        val now = 10_000_000_000L
+        val freqCandidates = listOf(
+            Candidate("精确词", "精确词", "wqv", "wubi", baseWeight = 500L, source = CandidateSource.WUBI_EXACT),
+            Candidate("你好", "你好", "wqvb", "wubi", wubiSuffix = "b", baseWeight = 5000L, source = CandidateSource.WUBI_PREFIX),
+            Candidate("爸妈", "爸妈", "wqvc", "wubi", wubiSuffix = "c", baseWeight = 1000L, userFreq = 2, lastUsedTs = now, source = CandidateSource.WUBI_PREFIX)
+        )
+        val freqRank = CandidateRanker.rank("wqv", freqCandidates, QueryOptions(mode = InputMode.WUBI), nowMs = now)
+        assertEquals(listOf("精确词", "爸妈", "你好"), freqRank.map { it.word })
+
+        val pinnedPrefixCandidates = listOf(
+            Candidate("精确词", "精确词", "wqv", "wubi", baseWeight = 500L, source = CandidateSource.WUBI_EXACT),
+            Candidate("你好", "你好", "wqvb", "wubi", wubiSuffix = "b", baseWeight = 5000L, userFreq = 10, lastUsedTs = now, source = CandidateSource.WUBI_PREFIX),
+            Candidate("爸妈", "爸妈", "wqvc", "wubi", wubiSuffix = "c", baseWeight = 100L, pinned = true, source = CandidateSource.WUBI_PREFIX)
+        )
+        val pinRank = CandidateRanker.rank("wqv", pinnedPrefixCandidates, QueryOptions(mode = InputMode.WUBI), nowMs = now)
+        assertEquals(listOf("精确词", "爸妈", "你好"), pinRank.map { it.word })
+    }
 }

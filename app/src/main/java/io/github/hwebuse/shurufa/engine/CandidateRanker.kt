@@ -65,10 +65,12 @@ object CandidateRanker {
             }
         }
 
-        // 2. 分层排序：置顶 > 来源优先级（五笔精确 > 五笔通配/前缀 > 拼音精确 > 拼音简拼 > 拼音前缀）> 动态分
+        // 2. 分层排序：非前缀置顶 > 来源优先级 > 前缀内置顶 > 动态分
+        //    （前缀置顶仅在前缀候选组内排最前，避免 4 码置顶词抢占 2/3 码精确命中首选）
         val sorted = merged.values.sortedWith(
-            compareByDescending<Candidate> { it.pinned }
+            compareByDescending<Candidate> { it.pinned && !it.source.isPrefix() }
                 .thenBy { sourceTier(it.source, options.mode) }
+                .thenByDescending { it.pinned }
                 .thenByDescending { it.finalScore }
                 .thenBy { it.word.length }
         ).toMutableList()
@@ -146,6 +148,9 @@ object CandidateRanker {
             }
         }
     }
+
+    private fun CandidateSource.isPrefix(): Boolean =
+        this == CandidateSource.WUBI_PREFIX || this == CandidateSource.PINYIN_PREFIX
 
     private fun shouldReplace(existing: Candidate, incoming: Candidate, nowMs: Long): Boolean {
         if (incoming.pinned != existing.pinned) return incoming.pinned

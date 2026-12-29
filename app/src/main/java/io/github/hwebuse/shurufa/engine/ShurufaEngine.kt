@@ -148,11 +148,16 @@ class ShurufaEngine(context: Context) {
                         wubiExactCount++
                     }
                 }
-                // 2~3 码时补充五笔前缀补全候选，并以 wubiSuffix 展示剩余编码（如 wq -> 父u / 爷b / 你们wu）
+                // 2~3 码时补充五笔前缀补全候选并融合用户词频/置顶，以 wubiSuffix 展示剩余编码（如 wq -> 父u / 爷b / 你们wu）
                 if (rawCode.length in 2..3) {
+                    val wubiPrefixUsers = userDict.queryPrefix(listOf("wubi"), rawCode, 20)
+                    val wubiPrefixUserMap = wubiPrefixUsers.associateBy { "${it.code}:${it.word}" }
+                    val seenWubiPrefix = HashSet<String>()
                     val prefixRows = baseDict.queryWubiPrefix(rawCode, 18)
                     for (r in prefixRows) {
                         if (r.word in seenWubi) continue
+                        seenWubiPrefix.add("${r.code}:${r.word}")
+                        val u = wubiPrefixUserMap["${r.code}:${r.word}"]
                         val suffix = r.code.removePrefix(rawCode).takeIf { it.isNotEmpty() }
                         collected.add(
                             Candidate(
@@ -163,7 +168,31 @@ class ShurufaEngine(context: Context) {
                                 wubiHint = null,
                                 wubiSuffix = suffix,
                                 baseWeight = r.weight,
+                                userFreq = u?.freq ?: 0,
+                                lastUsedTs = u?.lastUsedTs ?: 0L,
+                                pinned = u?.pinned ?: false,
                                 source = CandidateSource.WUBI_PREFIX
+                            )
+                        )
+                    }
+                    // 补充未进入基础库前 18 条的高频/置顶或用户自造五笔前缀词
+                    for (u in wubiPrefixUsers) {
+                        if (u.code.length > 4 || u.word in seenWubi) continue
+                        if (!seenWubiPrefix.add("${u.code}:${u.word}")) continue
+                        val suffix = u.code.removePrefix(rawCode).takeIf { it.isNotEmpty() }
+                        collected.add(
+                            Candidate(
+                                word = u.word,
+                                displayWord = formatDisplay(u.word, options.traditionalMode),
+                                code = u.code,
+                                matchedMode = "wubi",
+                                wubiHint = null,
+                                wubiSuffix = suffix,
+                                userFreq = u.freq,
+                                lastUsedTs = u.lastUsedTs,
+                                pinned = u.pinned,
+                                source = CandidateSource.WUBI_PREFIX,
+                                isUserCreated = true
                             )
                         )
                     }
@@ -236,12 +265,21 @@ class ShurufaEngine(context: Context) {
                     )
                 }
             }
-            // 全拼前缀补全（确保打 nih 或 zhon 时就能实时预选候选词）
+            // 预先读取拼音前缀用户词频，同时用于基础前缀重排与补充自造词
+            val pyPrefixUsers = if (rawCode.length >= 2) {
+                userDict.queryPrefix(listOf("pinyin"), rawCode, 15)
+            } else {
+                emptyList()
+            }
+            val pyPrefixUserMap = pyPrefixUsers.associateBy { "${it.code}:${it.word}" }
+
+            // 全拼前缀补全（确保打 nih 或 zhon 时就能实时预选候选词并按用户词频动态排序）
             if (rawCode.length >= 2 && pyExactRows.size < 16) {
                 val prefixRows = baseDict.queryPinyinPrefix(rawCode, 18)
                 for (r in prefixRows) {
                     if (r.word in seenPy) continue
                     seenPy.add(r.word)
+                    val u = pyPrefixUserMap["${r.code}:${r.word}"]
                     collected.add(
                         Candidate(
                             word = r.word,
@@ -250,14 +288,16 @@ class ShurufaEngine(context: Context) {
                             matchedMode = "pinyin",
                             wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(r.word) else null,
                             baseWeight = r.weight,
+                            userFreq = u?.freq ?: 0,
+                            lastUsedTs = u?.lastUsedTs ?: 0L,
+                            pinned = u?.pinned ?: false,
                             source = CandidateSource.PINYIN_PREFIX
                         )
                     )
                 }
             }
             // 补充单字/词前缀的用户词频
-            val prefixUsers = userDict.queryPrefix(listOf("pinyin"), rawCode, 10)
-            for (u in prefixUsers) {
+            for (u in pyPrefixUsers) {
                 if (u.word in seenPy) continue
                 collected.add(
                     Candidate(
