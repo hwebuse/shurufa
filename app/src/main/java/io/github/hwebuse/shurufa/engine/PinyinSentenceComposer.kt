@@ -32,7 +32,10 @@ object PinyinSentenceComposer {
         rawCode: String,
         lookupTop: (String) -> Pair<String, Long>?
     ): Pair<String, Long>? {
-        val syls = splitFullSyllables(rawCode) ?: return null
+        val lower = rawCode.lowercase()
+        val syls = splitFullSyllables(lower) ?: return null
+        // 若完整编码本身已直接命中词库（如 jintian -> 今天），跳过拆拼避免重复候选
+        if (lookupTop(lower) != null) return null
         val m = syls.size
         val bestScore = DoubleArray(m + 1) { Double.NEGATIVE_INFINITY }
         val bestText = arrayOfNulls<String>(m + 1)
