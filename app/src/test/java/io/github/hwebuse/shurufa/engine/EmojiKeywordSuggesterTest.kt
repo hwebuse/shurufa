@@ -27,7 +27,7 @@ class EmojiKeywordSuggesterTest {
             rawCode = "xin",
             matchedMode = "pinyin"
         )
-        assertEquals(listOf("新", "心", "❤️", "💗", "信"), heart.map { it.word })
+        assertEquals(listOf("新", "心", "❤️", "💗", "信", "✉️"), heart.map { it.word })
         assertTrue(heart[2].source.isTransientSuggestion())
 
         val kiss = EmojiKeywordSuggester.injectEmojiSuggestions(
