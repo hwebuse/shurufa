@@ -78,6 +78,10 @@ object EmojiKeywordSuggester {
         "么么" to listOf("😘"),
         "么么哒" to listOf("😘"),
         "亲亲" to listOf("😘"),
+        "吻" to listOf("💋"),
+        "亲吻" to listOf("💋"),
+        "嘴唇" to listOf("💋"),
+        "口红" to listOf("💄"),
         "抱抱" to listOf("🤗"),
         "拥抱" to listOf("🤗"),
         "笑" to listOf("😄", "😂"),
@@ -322,6 +326,11 @@ object EmojiKeywordSuggester {
 
         // 生活 / 交通 / 工作 / 节日 / 符号
         "钱" to listOf("💰", "💵"),
+        "日元" to listOf("💴"),
+        "美元" to listOf("💵"),
+        "欧元" to listOf("💶"),
+        "英镑" to listOf("💷"),
+        "吹牛" to listOf("🐮"),
         "发财" to listOf("💰", "🧧"),
         "红包" to listOf("🧧"),
         "礼物" to listOf("🎁"),
@@ -411,6 +420,16 @@ object EmojiKeywordSuggester {
         "眼镜" to listOf("👓"),
         "衣服" to listOf("👕"),
         "裤子" to listOf("👖"),
+        "裙子" to listOf("👗"),
+        "连衣裙" to listOf("👗"),
+        "袜子" to listOf("🧦"),
+        "被子" to listOf("🛏️"),
+        "衬衫" to listOf("👔"),
+        "领带" to listOf("👔"),
+        "外套" to listOf("🧥"),
+        "帽子" to listOf("🧢"),
+        "手套" to listOf("🧤"),
+        "围巾" to listOf("🧣"),
         "鞋" to listOf("👟"),
         "包" to listOf("👜"),
         "背包" to listOf("🎒"),
@@ -428,42 +447,53 @@ object EmojiKeywordSuggester {
     fun emojisFor(word: String): List<String> = KEYWORD_MAP[word] ?: emptyList()
 
     /**
-     * 在已排序候选中为前 [scanLimit] 个精确词插入关联 Emoji/国旗（最多插入 [maxTotal] 个），
-     * 紧跟在对应词后方，绝不顶掉汉字首选。
+     * 在已排序候选中为前 [scanLimit] 个精确词或前缀/简拼词插入关联 Emoji/国旗（最多插入 [maxTotal] 个）：
+     * - 精确匹配词最多跟 2 个（如「心」→ ❤️ 💗）；
+     * - 2~3 码五笔/拼音前缀及简拼词最多跟 1 个（如 agj → 苹果s 🍎、pub → 裤子b 👖 裙子b 👗），
+     *   无需关闭「四码唯一自动上屏」即可在 3 码时直接点选 Emoji/国旗。
      */
     fun injectEmojiSuggestions(
         ranked: List<Candidate>,
         rawCode: String,
         matchedMode: String,
-        scanLimit: Int = 2,
-        maxTotal: Int = 2
+        scanLimit: Int = 8,
+        maxTotal: Int = 4
     ): List<Candidate> {
         if (ranked.isEmpty() || maxTotal <= 0) return ranked
+        val allowPrefix = rawCode.length >= 2
         val out = ArrayList<Candidate>(ranked.size + maxTotal)
         val addedEmojis = HashSet<String>()
-        var exactSeen = 0
+        var scanned = 0
         for (c in ranked) {
             out.add(c)
-            if (exactSeen < scanLimit && addedEmojis.size < maxTotal &&
-                (c.source == CandidateSource.WUBI_EXACT || c.source == CandidateSource.PINYIN_EXACT)
-            ) {
-                exactSeen++
-                val emojis = emojisFor(c.word)
-                for (emoji in emojis) {
-                    if (addedEmojis.size >= maxTotal) break
-                    if (addedEmojis.add(emoji)) {
-                        out.add(
-                            Candidate(
-                                word = emoji,
-                                displayWord = emoji,
-                                code = rawCode,
-                                matchedMode = matchedMode,
-                                wubiHint = null,
-                                wubiSuffix = null,
-                                source = CandidateSource.EMOJI_SUGGEST
-                            )
+            if (scanned >= scanLimit || addedEmojis.size >= maxTotal) continue
+            val isExact = c.source == CandidateSource.WUBI_EXACT || c.source == CandidateSource.PINYIN_EXACT
+            val isEligiblePrefix = allowPrefix && (
+                c.source == CandidateSource.WUBI_PREFIX ||
+                    c.source == CandidateSource.PINYIN_PREFIX ||
+                    c.source == CandidateSource.PINYIN_ABBR
+                )
+            if (!isExact && !isEligiblePrefix) continue
+            scanned++
+            val emojis = emojisFor(c.word)
+            if (emojis.isEmpty()) continue
+            val perWordLimit = if (isExact) 2 else 1
+            var insertedForWord = 0
+            for (emoji in emojis) {
+                if (insertedForWord >= perWordLimit || addedEmojis.size >= maxTotal) break
+                if (addedEmojis.add(emoji)) {
+                    out.add(
+                        Candidate(
+                            word = emoji,
+                            displayWord = emoji,
+                            code = rawCode,
+                            matchedMode = matchedMode,
+                            wubiHint = null,
+                            wubiSuffix = null,
+                            source = CandidateSource.EMOJI_SUGGEST
                         )
-                    }
+                    )
+                    insertedForWord++
                 }
             }
         }
