@@ -41,6 +41,7 @@ data class ImeConfig(
     val pureWubiZReversePinyin: Boolean = false,
     val fuzzyInitials: Boolean = false,
     val fuzzyFinals: Boolean = false,
+    val emojiSuggestEnabled: Boolean = true,
     val nextWordPredictionEnabled: Boolean = true,
     val keyboardThemePreset: KeyboardThemePreset = KeyboardThemePreset.DEFAULT,
     val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default(),
@@ -72,6 +73,7 @@ data class ImeConfig(
         pureWubiZReversePinyin = pureWubiZReversePinyin,
         fuzzyInitials = fuzzyInitials,
         fuzzyFinals = fuzzyFinals,
+        emojiSuggestEnabled = emojiSuggestEnabled,
         traditionalMode = traditionalMode
     )
 
@@ -122,6 +124,7 @@ class ImePreferences(context: Context) {
         pureWubiZReversePinyin = prefs.getBoolean(KEY_PURE_WUBI_Z_REVERSE, false),
         fuzzyInitials = prefs.getBoolean(KEY_FUZZY_INITIALS, false),
         fuzzyFinals = prefs.getBoolean(KEY_FUZZY_FINALS, false),
+        emojiSuggestEnabled = prefs.getBoolean(KEY_EMOJI_SUGGEST, true),
         nextWordPredictionEnabled = prefs.getBoolean(KEY_NEXT_WORD_PRED, true),
         keyboardThemePreset = KeyboardThemePreset.fromValue(prefs.getInt(KEY_THEME_PRESET, KeyboardThemePreset.DEFAULT.value)),
         swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null)),
@@ -208,6 +211,9 @@ class ImePreferences(context: Context) {
 
     fun setFuzzyFinals(value: Boolean) =
         prefs.edit().putBoolean(KEY_FUZZY_FINALS, value).apply()
+
+    fun setEmojiSuggestEnabled(value: Boolean) =
+        prefs.edit().putBoolean(KEY_EMOJI_SUGGEST, value).apply()
 
     fun setNextWordPredictionEnabled(value: Boolean) =
         prefs.edit().putBoolean(KEY_NEXT_WORD_PRED, value).apply()
@@ -364,6 +370,7 @@ class ImePreferences(context: Context) {
         private const val KEY_PURE_WUBI_Z_REVERSE = "pure_wubi_z_reverse_pinyin"
         private const val KEY_FUZZY_INITIALS = "fuzzy_initials"
         private const val KEY_FUZZY_FINALS = "fuzzy_finals"
+        private const val KEY_EMOJI_SUGGEST = "emoji_suggest_enabled"
         private const val KEY_NEXT_WORD_PRED = "next_word_prediction_enabled"
         private const val KEY_THEME_PRESET = "keyboard_theme_preset"
         private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"

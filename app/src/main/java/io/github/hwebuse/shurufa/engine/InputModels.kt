@@ -20,8 +20,12 @@ enum class CandidateSource {
     PINYIN_ABBR,
     PINYIN_PREFIX,
     USER_PHRASE,
-    DYNAMIC_TIME
+    DYNAMIC_TIME,
+    EMOJI_SUGGEST
 }
+
+fun CandidateSource.isTransientSuggestion(): Boolean =
+    this == CandidateSource.DYNAMIC_TIME || this == CandidateSource.EMOJI_SUGGEST
 
 data class UserFreqRecord(
     val mode: String,
@@ -65,6 +69,7 @@ data class QueryOptions(
     val pureWubiZReversePinyin: Boolean = false,
     val fuzzyInitials: Boolean = false,
     val fuzzyFinals: Boolean = false,
+    val emojiSuggestEnabled: Boolean = true,
     val traditionalMode: Boolean = false,
     val maxResults: Int = 80
 )

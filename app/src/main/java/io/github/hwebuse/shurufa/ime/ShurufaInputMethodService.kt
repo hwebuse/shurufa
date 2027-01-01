@@ -28,6 +28,7 @@ import io.github.hwebuse.shurufa.engine.CandidateSource
 import io.github.hwebuse.shurufa.engine.InputMode
 import io.github.hwebuse.shurufa.engine.PredictionItem
 import io.github.hwebuse.shurufa.engine.ShurufaEngine
+import io.github.hwebuse.shurufa.engine.isTransientSuggestion
 import io.github.hwebuse.shurufa.media.ApihzMediaProvider
 import io.github.hwebuse.shurufa.media.ChineseBqbProvider
 import io.github.hwebuse.shurufa.media.CustomMediaProvider
@@ -492,8 +493,8 @@ class ShurufaInputMethodService :
             }
 
             override fun onCandidateLongPressed(candidate: Candidate) {
-                if (candidate.source == CandidateSource.DYNAMIC_TIME) {
-                    showHintToast("动态日期/时间不可置顶或删除")
+                if (candidate.source.isTransientSuggestion()) {
+                    showHintToast("联想表情或动态日期/时间不可置顶或删除")
                     return
                 }
                 hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
@@ -548,8 +549,8 @@ class ShurufaInputMethodService :
             }
 
             override fun onCandidateLongPressed(candidate: Candidate) {
-                if (candidate.source == CandidateSource.DYNAMIC_TIME) {
-                    showHintToast("动态日期/时间不可置顶或删除")
+                if (candidate.source.isTransientSuggestion()) {
+                    showHintToast("联想表情或动态日期/时间不可置顶或删除")
                     return
                 }
                 hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey = true)
@@ -1062,7 +1063,7 @@ class ShurufaInputMethodService :
         ic.commitText(candidate.displayWord, 1)
         hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
 
-        if (!fieldProfile.isPassword && candidate.source != CandidateSource.DYNAMIC_TIME) {
+        if (!fieldProfile.isPassword && !candidate.source.isTransientSuggestion()) {
             val now = System.currentTimeMillis()
             val prevWord = if (now - lastCommittedTs <= NEXT_WORD_TIMEOUT_MS) lastCommittedWord else ""
             serviceScope.launch {
@@ -1081,7 +1082,7 @@ class ShurufaInputMethodService :
                 clearPredictions(resetPrevWord = false)
             }
         } else {
-            if (candidate.source == CandidateSource.DYNAMIC_TIME) {
+            if (candidate.source.isTransientSuggestion()) {
                 resetAutoPhraseBuffer()
                 clearPredictions(resetPrevWord = true)
             }

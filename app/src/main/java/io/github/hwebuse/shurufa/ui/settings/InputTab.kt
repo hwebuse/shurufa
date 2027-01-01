@@ -186,6 +186,12 @@ internal fun InputTabContent(
             onCheckedChange = { onConfigUpdate { prefs.setShowWubiReverseHint(it) } }
         )
         SwitchRow(
+            title = "候选栏联想 Emoji 与国旗",
+            subtitle = "打「日本 / 苹果 / 心」等词时在词后展示 🇯🇵 🍎 ❤️（纯离线）",
+            checked = config.emojiSuggestEnabled,
+            onCheckedChange = { onConfigUpdate { prefs.setEmojiSuggestEnabled(it) } }
+        )
+        SwitchRow(
             title = "上屏后显示下一词联想（离线学习排序）",
             subtitle = "打完字后推荐后续词，长按联想词可单条重置（密码框禁用）",
             checked = config.nextWordPredictionEnabled,

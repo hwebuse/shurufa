@@ -414,7 +414,17 @@ class ShurufaEngine(context: Context) {
             )
         }
 
-        val ranked = CandidateRanker.rank(rawCode, collected, options)
+        val rankedBase = CandidateRanker.rank(rawCode, collected, options)
+        // 纯离线 Emoji / 国旗联想（紧跟精确匹配词后，不顶掉汉字首选，不干扰词频）
+        val ranked = if (options.emojiSuggestEnabled && !zReversePinyinInWubi) {
+            EmojiKeywordSuggester.injectEmojiSuggestions(
+                ranked = rankedBase,
+                rawCode = rawCode,
+                matchedMode = if (options.mode == InputMode.WUBI) "wubi" else "pinyin"
+            )
+        } else {
+            rankedBase
+        }
 
         // 防冲突四码自动上屏判定（SPEC.md 3.2）：
         // 仅满 4 码、非纯拼音、无 z 通配、五笔精确唯一命中，且该 4 码不是合法拼音音节/前缀或动态时间触发码时才自动上屏
@@ -475,7 +485,7 @@ class ShurufaEngine(context: Context) {
         if (traditionalMode && openCc.isLoaded) openCc.toTraditional(simplifiedWord) else simplifiedWord
 
     fun recordSelection(candidate: Candidate) {
-        if (candidate.source == CandidateSource.DYNAMIC_TIME) return
+        if (candidate.source.isTransientSuggestion()) return
         // 底层词频始终按简体统一累计
         userDict.recordCommit(candidate.matchedMode, candidate.code, candidate.word)
     }
@@ -543,12 +553,12 @@ class ShurufaEngine(context: Context) {
     }
 
     fun togglePin(candidate: Candidate): Boolean {
-        if (candidate.source == CandidateSource.DYNAMIC_TIME) return false
+        if (candidate.source.isTransientSuggestion()) return false
         return userDict.togglePin(candidate.matchedMode, candidate.code, candidate.word)
     }
 
     fun deleteOrReset(candidate: Candidate) {
-        if (candidate.source == CandidateSource.DYNAMIC_TIME) return
+        if (candidate.source.isTransientSuggestion()) return
         userDict.deleteOrReset(candidate.matchedMode, candidate.code, candidate.word)
     }
 

@@ -149,6 +149,7 @@ object CandidateRanker {
                 CandidateSource.PINYIN_ABBR -> 5
                 CandidateSource.PINYIN_PREFIX -> 6
                 CandidateSource.DYNAMIC_TIME -> 7
+                CandidateSource.EMOJI_SUGGEST -> 8
             }
         }
     }
