@@ -1,6 +1,21 @@
+<div align="center">
+
+<img src="docs/icon.svg" width="96" height="96" alt="素键手机输入法图标" />
+
 # 素键手机输入法（Shurufa）
 
-**支持 86 五笔 + 全拼混输的开源安卓手机输入法**（100% 纯 Kotlin 原生开发，`InputMethodService` + 本地 SQLite），**零 C++/NDK 黑盒引擎，零第三方统计 / 埋点 / 广告 / 推送 SDK**。
+**86 五笔 + 全拼混输的开源安卓手机输入法**  
+100% 纯 Kotlin 原生开发 · 零 C++/NDK 黑盒引擎 · 零第三方统计/广告/推送 SDK
+
+<p>
+  <a href="https://github.com/hwebuse/shurufa/releases/latest"><img src="https://img.shields.io/github/v/release/hwebuse/shurufa?style=flat-square&color=4f6ef7&label=Release" alt="Release" /></a>
+  <a href="https://github.com/hwebuse/shurufa/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/hwebuse/shurufa/build.yml?style=flat-square&label=Build" alt="Build Status" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-100%25%20%E6%97%A0NDK-7f52ff?style=flat-square&logo=kotlin&logoColor=white" alt="Pure Kotlin" />
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/hwebuse/shurufa?style=flat-square&color=0ea5e9&label=License" alt="License" /></a>
+</p>
+
+</div>
 
 - **桌面显示名**：`素键`（系统输入法列表名：`素键手机输入法`）
 - **公有源码仓**：https://github.com/hwebuse/shurufa

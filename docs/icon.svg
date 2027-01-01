@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="素键手机输入法图标">
+  <defs>
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="108" height="108" rx="24" ry="24" />
+    </clipPath>
+    <linearGradient id="bgGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="108" y2="108">
+      <stop offset="0%" stop-color="#252647" />
+      <stop offset="55%" stop-color="#191C36" />
+      <stop offset="100%" stop-color="#0E1324" />
+    </linearGradient>
+    <linearGradient id="auroraGlow" gradientUnits="userSpaceOnUse" x1="0" y1="48" x2="108" y2="32">
+      <stop offset="0%" stop-color="#7FD1E8" />
+      <stop offset="55%" stop-color="#A69CFF" />
+      <stop offset="100%" stop-color="#F6B8D8" />
+    </linearGradient>
+    <linearGradient id="auroraLine" gradientUnits="userSpaceOnUse" x1="0" y1="60" x2="108" y2="38">
+      <stop offset="0%" stop-color="#7FD1E8" />
+      <stop offset="55%" stop-color="#A69CFF" />
+      <stop offset="100%" stop-color="#F6B8D8" />
+    </linearGradient>
+    <linearGradient id="spaceGrad" gradientUnits="userSpaceOnUse" x1="33" y1="66.5" x2="75" y2="66.5">
+      <stop offset="0%" stop-color="#7FD1E8" />
+      <stop offset="55%" stop-color="#A69CFF" />
+      <stop offset="100%" stop-color="#F6B8D8" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- 暮蓝星幕：深邃丝绒靛蓝底渐变 -->
+    <rect x="0" y="0" width="108" height="108" fill="url(#bgGrad)" />
+
+    <!-- 柔和极光广晕弧带 -->
+    <path d="M-6,58 Q28,22 64,46 T116,28" fill="none" stroke="url(#auroraGlow)" stroke-width="22" stroke-linecap="round" stroke-opacity="0.28" />
+
+    <!-- 极光高光流线 -->
+    <path d="M-4,64 Q34,34 72,56 T116,38" fill="none" stroke="url(#auroraLine)" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.55" />
+
+    <!-- 半透明玻璃悬浮键面板 -->
+    <path d="M35,41 L73,41 A14,14 0 0 1 87,55 L87,67 A14,14 0 0 1 73,81 L35,81 A14,14 0 0 1 21,67 L21,55 A14,14 0 0 1 35,41 Z" fill="#FFFFFF" fill-opacity="0.15" stroke="#FFFFFF" stroke-opacity="0.34" stroke-width="1.4" />
+
+    <!-- 四颗柔亮圆珠按键 -->
+    <circle cx="35" cy="54" r="3.6" fill="#FFFFFF" fill-opacity="0.92" />
+    <circle cx="47" cy="54" r="3.6" fill="#FFFFFF" fill-opacity="0.92" />
+    <circle cx="59" cy="54" r="3.6" fill="#FFFFFF" fill-opacity="0.92" />
+    <circle cx="71" cy="54" r="3.6" fill="#FFFFFF" fill-opacity="0.92" />
+
+    <!-- 极光渐变空格胶囊条 -->
+    <rect x="33" y="63" width="42" height="7" rx="3.5" ry="3.5" fill="url(#spaceGrad)" />
+
+    <!-- 右上方安静四角星芒 -->
+    <path d="M75,24 L76.8,29.2 L82,31 L76.8,32.8 L75,38 L73.2,32.8 L68,31 L73.2,29.2 Z" fill="#FBE8A6" />
+  </g>
+</svg>
