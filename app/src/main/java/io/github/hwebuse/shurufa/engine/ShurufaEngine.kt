@@ -23,6 +23,9 @@ class ShurufaEngine(context: Context) {
     private val nextWordDictCache = object : LinkedHashMap<String, List<Pair<String, Long>>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Pair<String, Long>>>?): Boolean = size > 64
     }
+    private val emojiLookupCache = object : LinkedHashMap<String, List<String>>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String>>?): Boolean = size > 512
+    }
 
     fun warmUp() {
         if (warmedUp.get()) return
@@ -415,12 +418,13 @@ class ShurufaEngine(context: Context) {
         }
 
         val rankedBase = CandidateRanker.rank(rawCode, collected, options)
-        // 纯离线 Emoji / 国旗联想（紧跟精确匹配词后，不顶掉汉字首选，不干扰词频）
+        // 纯离线 Emoji / 国旗联想（CLDR-JSON 官方中文索引 + 少量口语微调，紧跟精确或前缀词后）
         val ranked = if (options.emojiSuggestEnabled && !zReversePinyinInWubi) {
             EmojiKeywordSuggester.injectEmojiSuggestions(
                 ranked = rankedBase,
                 rawCode = rawCode,
-                matchedMode = if (options.mode == InputMode.WUBI) "wubi" else "pinyin"
+                matchedMode = if (options.mode == InputMode.WUBI) "wubi" else "pinyin",
+                dbLookup = ::lookupCachedEmojis
             )
         } else {
             rankedBase
@@ -569,6 +573,17 @@ class ShurufaEngine(context: Context) {
         val found = baseDict.lookupWubiHint(word) ?: return null
         synchronized(wubiHintCache) {
             wubiHintCache[word] = found
+        }
+        return found
+    }
+
+    private fun lookupCachedEmojis(word: String): List<String> {
+        synchronized(emojiLookupCache) {
+            emojiLookupCache[word]?.let { return it }
+        }
+        val found = baseDict.lookupEmojis(word)
+        synchronized(emojiLookupCache) {
+            emojiLookupCache[word] = found
         }
         return found
     }

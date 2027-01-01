@@ -9,6 +9,7 @@ Shurufa 离线基础词库与 OpenCC 词典构建脚本。
   - 词组拼音: mozillazg/phrase-pinyin-data (MIT)
   - 词频权重: fxsjy/jieba dict.txt (MIT)
   - 简繁转换: BYVoid/OpenCC STPhrases.txt + STCharacters.txt (Apache-2.0)
+  - Emoji 联想: unicode-org/cldr-json zh annotations (Unicode License v3)
 
 同时支持通过 --wubi-yaml / --pinyin-yaml 导入本地任意 Rime .dict.yaml 词表
 （例如个人本地自用的 iDvel/rime-ice 雾凇拼音词表）。
@@ -24,6 +25,7 @@ from __future__ import annotations
 import argparse
 import collections
 import datetime
+import json
 import pathlib
 import re
 import sqlite3
@@ -44,7 +46,134 @@ URLS = {
     "jieba_dict.txt": "https://raw.githubusercontent.com/fxsjy/jieba/master/jieba/dict.txt",
     "STPhrases.txt": "https://raw.githubusercontent.com/BYVoid/OpenCC/master/data/dictionary/STPhrases.txt",
     "STCharacters.txt": "https://raw.githubusercontent.com/BYVoid/OpenCC/master/data/dictionary/STCharacters.txt",
+    "cldr_zh_annotations.json": "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-annotations-full/annotations/zh/annotations.json",
+    "cldr_zh_annotations_derived.json": "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-annotations-derived-full/annotationsDerived/zh/annotations.json",
 }
+
+# 需要补上 VS16 (\uFE0F) 才能在安卓上以彩色 Emoji 呈现的常见单码点符号
+FORCE_VS16_CODEPOINTS = {
+    0x2600, 0x2601, 0x2602, 0x2603, 0x260E, 0x2611, 0x2614, 0x2615, 0x2618, 0x261D,
+    0x2620, 0x2622, 0x2623, 0x2626, 0x262A, 0x262E, 0x262F, 0x2638, 0x2639, 0x263A,
+    0x2640, 0x2642, 0x2660, 0x2663, 0x2665, 0x2666, 0x2668, 0x267B, 0x267E, 0x267F,
+    0x2692, 0x2693, 0x2694, 0x2695, 0x2696, 0x2697, 0x2699, 0x269B, 0x269C, 0x26A0,
+    0x26A1, 0x26AA, 0x26AB, 0x26B0, 0x26B1, 0x26BD, 0x26BE, 0x26C4, 0x26C5, 0x26C8,
+    0x26CF, 0x26D1, 0x26D3, 0x26D4, 0x26E9, 0x26EA, 0x26F0, 0x26F1, 0x26F2, 0x26F3,
+    0x26F5, 0x26F7, 0x26F8, 0x26F9, 0x26FA, 0x26FD, 0x2702, 0x2705, 0x2708, 0x2709,
+    0x270A, 0x270B, 0x270C, 0x270D, 0x270F, 0x2712, 0x2714, 0x2716, 0x271D, 0x2721,
+    0x2728, 0x2733, 0x2734, 0x2744, 0x2747, 0x274C, 0x274E, 0x2753, 0x2754, 0x2755,
+    0x2757, 0x2763, 0x2764, 0x27A1, 0x27B0, 0x27BF, 0x2B05, 0x2B06, 0x2B07, 0x2B1B,
+    0x2B1C, 0x2B50, 0x2B55, 0x1F321, 0x1F324, 0x1F325, 0x1F326, 0x1F327, 0x1F328,
+    0x1F329, 0x1F32A, 0x1F32B, 0x1F32C, 0x1F336, 0x1F37D, 0x1F396, 0x1F397, 0x1F399,
+    0x1F39A, 0x1F39B, 0x1F39E, 0x1F39F, 0x1F3CB, 0x1F3CC, 0x1F3CD, 0x1F3CE, 0x1F3D4,
+    0x1F3D5, 0x1F3D6, 0x1F3D7, 0x1F3D8, 0x1F3D9, 0x1F3DA, 0x1F3DB, 0x1F3DC, 0x1F3DD,
+    0x1F3DE, 0x1F3DF, 0x1F3F3, 0x1F3F5, 0x1F3F7, 0x1F43F, 0x1F441, 0x1F4FD, 0x1F549,
+    0x1F54A, 0x1F56F, 0x1F570, 0x1F573, 0x1F574, 0x1F575, 0x1F576, 0x1F577, 0x1F578,
+    0x1F579, 0x1F587, 0x1F58A, 0x1F58B, 0x1F58C, 0x1F58D, 0x1F590, 0x1F5A5, 0x1F5A8,
+    0x1F5B1, 0x1F5B2, 0x1F5BC, 0x1F5C2, 0x1F5C3, 0x1F5C4, 0x1F5D1, 0x1F5D2, 0x1F5D3,
+    0x1F5DC, 0x1F5DD, 0x1F5DE, 0x1F5E1, 0x1F5E3, 0x1F5E8, 0x1F5EF, 0x1F5F3, 0x1F5FA,
+    0x1F6CB, 0x1F6CD, 0x1F6CE, 0x1F6CF, 0x1F6E0, 0x1F6E1, 0x1F6E2, 0x1F6E3, 0x1F6E4,
+    0x1F6E5, 0x1F6E9, 0x1F6F0, 0x1F6F3,
+}
+
+# 过于宽泛的颜色/修饰词（不作为 Emoji 反查键，避免打「红」「脸」「好」等词弹出一堆无关图标）
+EMOJI_STOP_KEYWORDS = {
+    "红", "黄", "蓝", "绿", "紫", "粉", "黑", "白", "灰", "棕", "橙", "金", "银",
+    "红色", "黄色", "蓝色", "绿色", "紫色", "粉色", "黑色", "白色", "灰色", "棕色",
+    "脸", "人", "男", "女", "手", "熟", "大", "小", "新", "旧", "好", "坏",
+    "动物", "植物", "食物", "水果", "蔬菜", "颜色", "符号", "标点", "货币", "其他",
+    "物体", "工具", "物品", "东西", "地方", "旗", "旗帜", "肤色", "符号", "圆形", "方形",
+    "身体", "活动", "表情", "动作", "手势", "运动", "自然", "天气", "建筑", "交通", "几何",
+}
+
+
+def normalize_emoji_glyph(glyph: str) -> str:
+    if len(glyph) == 1 and ord(glyph) in FORCE_VS16_CODEPOINTS:
+        return glyph + "\uFE0F"
+    return glyph
+
+
+def is_flag_pair(glyph: str) -> bool:
+    return len(glyph) == 2 and all(0x1F1E6 <= ord(ch) <= 0x1F1FF for ch in glyph)
+
+
+def is_valid_base_emoji(glyph: str) -> bool:
+    if not glyph:
+        return False
+    if is_flag_pair(glyph):
+        return True
+    # 排除纯 ASCII、单独肤色修饰符、细分国旗 tag 序列与带肤色修饰的重复变体
+    if all(ord(ch) < 0x80 for ch in glyph):
+        return False
+    if any(0x1F3FB <= ord(ch) <= 0x1F3FF or 0xE0020 <= ord(ch) <= 0xE007F for ch in glyph):
+        return False
+    # 至少含有一个 Emoji / 符号区码点（排除纯汉字标点、括号、拉丁/希腊字母）
+    return any(
+        ord(ch) >= 0x1F000 or ord(ch) in FORCE_VS16_CODEPOINTS or (0x2300 <= ord(ch) <= 0x2BFF)
+        for ch in glyph
+    )
+
+
+def build_emoji_map(base_json_path: pathlib.Path, derived_json_path: pathlib.Path) -> list[tuple[str, str]]:
+    """从 unicode-org/cldr-json 构建紧凑的 (中文词, 空格分隔的 1~3 个 Emoji) 映射表。"""
+    base_data = json.loads(base_json_path.read_text(encoding="utf-8"))["annotations"]["annotations"]
+    derived_data = json.loads(derived_json_path.read_text(encoding="utf-8"))["annotationsDerived"]["annotations"]
+
+    # word -> {emoji: best_score}
+    word_scores: dict[str, dict[str, int]] = collections.defaultdict(dict)
+
+    def add_pair(word: str, emoji: str, score: int) -> None:
+        w = word.strip()
+        if not w or len(w) > 6 or not HAN_ONLY_RE.match(w) or w in EMOJI_STOP_KEYWORDS:
+            return
+        em = normalize_emoji_glyph(emoji)
+        prev = word_scores[w].get(em, -1)
+        if score > prev:
+            word_scores[w][em] = score
+
+    # 1. 基础 Emoji（CLDR annotations/zh）
+    for raw_glyph, entry in base_data.items():
+        if not is_valid_base_emoji(raw_glyph):
+            continue
+        tts_list = entry.get("tts") or []
+        tts = tts_list[0].strip() if tts_list else ""
+        defaults = entry.get("default") or []
+        # 优先度：与 tts 完全一致 > 无 ZWJ 简单基础图标 > 短描述词
+        zwj_penalty = 40 if "\u200D" in raw_glyph else 0
+        if tts:
+            add_pair(tts, raw_glyph, 500 - zwj_penalty - min(len(tts), 10))
+        for kw in defaults:
+            k = kw.strip()
+            if not k:
+                continue
+            if k == tts:
+                add_pair(k, raw_glyph, 520 - zwj_penalty)
+            else:
+                # 关键字越短、该 emoji 关键字列表越精简，匹配度越高
+                score = 220 - zwj_penalty - min(len(tts) * 8, 60) - min(len(defaults) * 3, 30)
+                add_pair(k, raw_glyph, score)
+
+    # 2. 国家/地区旗帜（来自 annotationsDerived/zh，形如 tts: ["旗: 中国"]）
+    for raw_glyph, entry in derived_data.items():
+        if not is_flag_pair(raw_glyph):
+            continue
+        tts_list = entry.get("tts") or []
+        if not tts_list:
+            continue
+        tts = tts_list[0].strip()
+        for prefix in ("旗: ", "旗："):
+            if tts.startswith(prefix):
+                region = tts[len(prefix):].strip()
+                if region:
+                    add_pair(region, raw_glyph, 1000)
+                break
+
+    rows: list[tuple[str, str]] = []
+    for word, em_map in sorted(word_scores.items()):
+        ranked = sorted(em_map.items(), key=lambda kv: (-kv[1], len(kv[0])))[:3]
+        if ranked:
+            rows.append((word, " ".join(em for em, _ in ranked)))
+    print(f"[emoji] built {len(rows):,} Chinese word -> Emoji entries from CLDR-JSON")
+    return rows
 
 WUBI_LEVEL1_SHORT = {
     "a": "工", "b": "了", "c": "以", "d": "在", "e": "有",
@@ -327,6 +456,7 @@ def write_sqlite(
     wubi_entries: list[tuple[str, str, int]],
     pinyin_entries: list[tuple[str, str, str, str, int]],
     reverse_map: dict[str, tuple[str, str]],
+    emoji_rows: list[tuple[str, str]] = (),
 ) -> None:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if db_path.exists():
@@ -355,6 +485,11 @@ def write_sqlite(
             "code TEXT NOT NULL, "
             "full_code TEXT NOT NULL)"
         )
+        cur.execute(
+            "CREATE TABLE emoji_map ("
+            "word TEXT PRIMARY KEY, "
+            "emojis TEXT NOT NULL)"
+        )
 
         cur.executemany("INSERT INTO wubi86 (code, word, weight) VALUES (?, ?, ?)", wubi_entries)
         cur.executemany(
@@ -365,6 +500,8 @@ def write_sqlite(
             "INSERT INTO wubi_reverse (word, code, full_code) VALUES (?, ?, ?)",
             [(w, sc, fc) for w, (sc, fc) in sorted(reverse_map.items())],
         )
+        if emoji_rows:
+            cur.executemany("INSERT INTO emoji_map (word, emojis) VALUES (?, ?)", emoji_rows)
 
         cur.execute("CREATE INDEX idx_wubi86_code ON wubi86(code, weight DESC)")
         cur.execute("CREATE INDEX idx_pinyin_code ON pinyin(code, weight DESC)")
@@ -372,11 +509,12 @@ def write_sqlite(
         cur.execute("CREATE INDEX idx_pinyin_word ON pinyin(word, weight DESC)")
 
         meta_rows = [
-            ("schema_version", "1"),
+            ("schema_version", "2"),
             ("built_at", datetime.datetime.now(datetime.timezone.utc).isoformat()),
             ("wubi_count", str(len(wubi_entries))),
             ("pinyin_count", str(len(pinyin_entries))),
             ("reverse_count", str(len(reverse_map))),
+            ("emoji_count", str(len(emoji_rows))),
         ]
         cur.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", meta_rows)
 
@@ -448,7 +586,11 @@ def main() -> int:
             char_py_map, phrase_py_map, jieba_freqs, common_words, None, max_phrases
         )
 
-    write_sqlite(args.out, wubi_entries, pinyin_entries, reverse_map)
+    cldr_base = download_if_missing("cldr_zh_annotations.json", URLS["cldr_zh_annotations.json"])
+    cldr_derived = download_if_missing("cldr_zh_annotations_derived.json", URLS["cldr_zh_annotations_derived.json"])
+    emoji_rows = build_emoji_map(cldr_base, cldr_derived)
+
+    write_sqlite(args.out, wubi_entries, pinyin_entries, reverse_map, emoji_rows)
 
     if not args.skip_opencc:
         st_phrases = download_if_missing("STPhrases.txt", URLS["STPhrases.txt"])

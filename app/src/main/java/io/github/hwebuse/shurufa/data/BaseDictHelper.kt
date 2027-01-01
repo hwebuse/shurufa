@@ -225,6 +225,19 @@ class BaseDictHelper(private val context: Context) {
         }
     }
 
+    fun lookupEmojis(word: String): List<String> {
+        if (word.isEmpty() || word.length > 6) return emptyList()
+        val database = ensureOpen() ?: return emptyList()
+        database.rawQuery(
+            "SELECT emojis FROM emoji_map WHERE word = ? LIMIT 1",
+            arrayOf(word)
+        ).use { c ->
+            if (!c.moveToFirst()) return emptyList()
+            val raw = c.getString(0)
+            return if (raw.isNullOrEmpty()) emptyList() else raw.split(' ').filter { it.isNotEmpty() }
+        }
+    }
+
     fun lookupWubiFullCode(ch: Char): String? {
         val database = ensureOpen() ?: return null
         database.rawQuery(

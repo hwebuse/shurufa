@@ -28,4 +28,9 @@ The bundled offline dictionary assets and conversion tables are derived from the
    - License: **Apache License 2.0**
    - Usage: Phrase-level Simplified-to-Traditional Chinese conversion tables bundled unmodified in `app/src/main/assets/opencc/`.
 
+6. **unicode-org/cldr-json** (`cldr-annotations-full/annotations/zh/annotations.json`, `cldr-annotations-derived-full/annotationsDerived/zh/annotations.json`)
+   - Source: https://github.com/unicode-org/cldr-json
+   - License: **Unicode License v3** (Copyright © 2015–2024 Unicode, Inc.)
+   - Usage: Official Chinese Emoji names, search keywords, and country/region flag annotations compiled into the `emoji_map` table in `app/src/main/assets/base_dict.db`.
+
 > Note: `scripts/build_dict.py` also supports optional local import of custom Rime `.dict.yaml` files (e.g., `iDvel/rime-ice`, which is GPL-3.0) via `--wubi-yaml` and `--pinyin-yaml`. Such GPL-3.0 data is **not** bundled in this repository or its official release APKs.
