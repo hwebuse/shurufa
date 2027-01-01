@@ -36,7 +36,8 @@ class OpenCcConverter {
                 if (tabIdx <= 0 || tabIdx >= line.lastIndex) return@forEach
                 val key = line.substring(0, tabIdx)
                 val targetRaw = line.substring(tabIdx + 1)
-                val firstTarget = targetRaw.split(' ').firstOrNull().orEmpty()
+                val spaceIdx = targetRaw.indexOf(' ')
+                val firstTarget = if (spaceIdx >= 0) targetRaw.substring(0, spaceIdx) else targetRaw
                 if (key.isNotEmpty() && firstTarget.isNotEmpty()) {
                     phrases[key] = firstTarget
                     maxLen = max(maxLen, key.length)
@@ -53,7 +54,8 @@ class OpenCcConverter {
                 if (tabIdx <= 0 || tabIdx >= line.lastIndex) return@forEach
                 val key = line.substring(0, tabIdx)
                 val targetRaw = line.substring(tabIdx + 1)
-                val firstTarget = targetRaw.split(' ').firstOrNull().orEmpty()
+                val spaceIdx = targetRaw.indexOf(' ')
+                val firstTarget = if (spaceIdx >= 0) targetRaw.substring(0, spaceIdx) else targetRaw
                 if (key.length == 1 && firstTarget.isNotEmpty()) {
                     chars[key[0]] = firstTarget
                 }

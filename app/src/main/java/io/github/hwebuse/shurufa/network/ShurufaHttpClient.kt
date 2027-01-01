@@ -1,6 +1,7 @@
 package io.github.hwebuse.shurufa.network
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import coil.ImageLoader
 import coil.decode.GifDecoder
@@ -32,6 +33,30 @@ object ShurufaHttpClient {
 
     @Volatile
     private var auditDbInstance: NetworkAuditDbHelper? = null
+
+    @Volatile
+    private var cachedWhitelistConfig: WhitelistConfig? = null
+
+    @Volatile
+    private var prefListenerRef: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    private fun currentWhitelistConfig(prefs: ImePreferences): WhitelistConfig {
+        cachedWhitelistConfig?.let { return it }
+        return synchronized(this) {
+            cachedWhitelistConfig ?: prefs.load().toWhitelistConfig().also {
+                cachedWhitelistConfig = it
+                if (prefListenerRef == null) {
+                    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                        if (key == null || key.startsWith("media_")) {
+                            cachedWhitelistConfig = null
+                        }
+                    }
+                    prefs.registerListener(listener)
+                    prefListenerRef = listener
+                }
+            }
+        }
+    }
 
     fun auditDb(context: Context): NetworkAuditDbHelper {
         auditDbInstance?.let { return it }
@@ -75,7 +100,7 @@ object ShurufaHttpClient {
             val txBytes = runCatching { request.body?.contentLength() ?: 0L }.getOrDefault(0L)
                 .coerceAtLeast(0L)
 
-            val whitelistCfg = prefs.load().toWhitelistConfig()
+            val whitelistCfg = currentWhitelistConfig(prefs)
             if (!DomainWhitelist.isAllowed(host, isHttps, whitelistCfg)) {
                 val msg = if (!isHttps) "已拦截非 HTTPS 请求: $host" else "域名未在白名单中: $host"
                 db.append(
@@ -96,7 +121,8 @@ object ShurufaHttpClient {
             var response: Response? = null
             try {
                 response = chain.proceed(request)
-                val rxBytes = response.body?.contentLength()?.takeIf { it >= 0L } ?: 0L
+                val headerLen = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                val rxBytes = response.body?.contentLength()?.takeIf { it >= 0L } ?: headerLen
                 val durationMs = (System.nanoTime() - startNs) / 1_000_000L
                 db.append(
                     ts = nowMs,
@@ -133,7 +159,7 @@ object ShurufaHttpClient {
         val preFlightWhitelistInterceptor = Interceptor { chain ->
             val request = chain.request()
             val url = request.url
-            val whitelistCfg = prefs.load().toWhitelistConfig()
+            val whitelistCfg = currentWhitelistConfig(prefs)
             if (!DomainWhitelist.isAllowed(url.host, url.isHttps, whitelistCfg)) {
                 val msg = if (!url.isHttps) "已拦截非 HTTPS 请求: ${url.host}" else "域名未在白名单中: ${url.host}"
                 db.append(

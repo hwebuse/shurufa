@@ -22,11 +22,13 @@ data class ImeConfig(
     val heightScalePercent: Int = 100,
     val bottomPaddingExtraDp: Int = 8,
     val hapticEnabled: Boolean = true,
+    val systemHapticMode: Boolean = false,
     val hapticDurationMs: Int = 12,
     val swipeUpThresholdDp: Int = 22,
     val showSwipeHints: Boolean = true,
     val uppercaseKeycaps: Boolean = true,
     val showKeyPopup: Boolean = true,
+    val autoPairChinesePunct: Boolean = false,
     val oneHandMode: OneHandMode = OneHandMode.OFF,
     val chineseMode: Boolean = true,
     val traditionalMode: Boolean = false,
@@ -36,6 +38,9 @@ data class ImeConfig(
     val autoCommit4Code: Boolean = true,
     val pushCommit5Code: Boolean = true,
     val showWubiReverseHint: Boolean = true,
+    val pureWubiZReversePinyin: Boolean = false,
+    val fuzzyInitials: Boolean = false,
+    val fuzzyFinals: Boolean = false,
     val nextWordPredictionEnabled: Boolean = true,
     val keyboardThemePreset: KeyboardThemePreset = KeyboardThemePreset.DEFAULT,
     val swipeSymbolMap: SwipeSymbolMap = SwipeSymbolMap.default(),
@@ -64,6 +69,9 @@ data class ImeConfig(
         autoCommit4Code = autoCommit4Code,
         pushCommit5Code = pushCommit5Code,
         showWubiReverseHint = showWubiReverseHint,
+        pureWubiZReversePinyin = pureWubiZReversePinyin,
+        fuzzyInitials = fuzzyInitials,
+        fuzzyFinals = fuzzyFinals,
         traditionalMode = traditionalMode
     )
 
@@ -95,11 +103,13 @@ class ImePreferences(context: Context) {
         heightScalePercent = prefs.getInt(KEY_HEIGHT_SCALE, 100).coerceIn(80, 130),
         bottomPaddingExtraDp = prefs.getInt(KEY_BOTTOM_EXTRA_DP, 8).coerceIn(0, 48),
         hapticEnabled = prefs.getBoolean(KEY_HAPTIC_ENABLED, true),
+        systemHapticMode = prefs.getBoolean(KEY_SYSTEM_HAPTIC, false),
         hapticDurationMs = prefs.getInt(KEY_HAPTIC_MS, 12).coerceIn(5, 30),
         swipeUpThresholdDp = prefs.getInt(KEY_SWIPE_THRESHOLD_DP, 22).coerceIn(14, 40),
         showSwipeHints = prefs.getBoolean(KEY_SHOW_SWIPE_HINTS, true),
         uppercaseKeycaps = prefs.getBoolean(KEY_UPPERCASE_KEYCAPS, true),
         showKeyPopup = prefs.getBoolean(KEY_SHOW_KEY_POPUP, true),
+        autoPairChinesePunct = prefs.getBoolean(KEY_AUTO_PAIR_PUNCT, false),
         oneHandMode = OneHandMode.fromValue(prefs.getInt(KEY_ONE_HAND_MODE, OneHandMode.OFF.value)),
         chineseMode = prefs.getBoolean(KEY_CHINESE_MODE, true),
         traditionalMode = prefs.getBoolean(KEY_TRADITIONAL_MODE, false),
@@ -109,6 +119,9 @@ class ImePreferences(context: Context) {
         autoCommit4Code = prefs.getBoolean(KEY_AUTO_COMMIT_4, true),
         pushCommit5Code = prefs.getBoolean(KEY_PUSH_COMMIT_5, true),
         showWubiReverseHint = prefs.getBoolean(KEY_SHOW_WUBI_HINT, true),
+        pureWubiZReversePinyin = prefs.getBoolean(KEY_PURE_WUBI_Z_REVERSE, false),
+        fuzzyInitials = prefs.getBoolean(KEY_FUZZY_INITIALS, false),
+        fuzzyFinals = prefs.getBoolean(KEY_FUZZY_FINALS, false),
         nextWordPredictionEnabled = prefs.getBoolean(KEY_NEXT_WORD_PRED, true),
         keyboardThemePreset = KeyboardThemePreset.fromValue(prefs.getInt(KEY_THEME_PRESET, KeyboardThemePreset.DEFAULT.value)),
         swipeSymbolMap = SwipeSymbolMap.deserialize(prefs.getString(KEY_SWIPE_OVERRIDES, null)),
@@ -139,6 +152,9 @@ class ImePreferences(context: Context) {
     fun setHapticEnabled(value: Boolean) =
         prefs.edit().putBoolean(KEY_HAPTIC_ENABLED, value).apply()
 
+    fun setSystemHapticMode(value: Boolean) =
+        prefs.edit().putBoolean(KEY_SYSTEM_HAPTIC, value).apply()
+
     fun setHapticDurationMs(value: Int) =
         prefs.edit().putInt(KEY_HAPTIC_MS, value.coerceIn(5, 30)).apply()
 
@@ -153,6 +169,9 @@ class ImePreferences(context: Context) {
 
     fun setShowKeyPopup(value: Boolean) =
         prefs.edit().putBoolean(KEY_SHOW_KEY_POPUP, value).apply()
+
+    fun setAutoPairChinesePunct(value: Boolean) =
+        prefs.edit().putBoolean(KEY_AUTO_PAIR_PUNCT, value).apply()
 
     fun setOneHandMode(mode: OneHandMode) =
         prefs.edit().putInt(KEY_ONE_HAND_MODE, mode.value).apply()
@@ -180,6 +199,15 @@ class ImePreferences(context: Context) {
 
     fun setShowWubiReverseHint(value: Boolean) =
         prefs.edit().putBoolean(KEY_SHOW_WUBI_HINT, value).apply()
+
+    fun setPureWubiZReversePinyin(value: Boolean) =
+        prefs.edit().putBoolean(KEY_PURE_WUBI_Z_REVERSE, value).apply()
+
+    fun setFuzzyInitials(value: Boolean) =
+        prefs.edit().putBoolean(KEY_FUZZY_INITIALS, value).apply()
+
+    fun setFuzzyFinals(value: Boolean) =
+        prefs.edit().putBoolean(KEY_FUZZY_FINALS, value).apply()
 
     fun setNextWordPredictionEnabled(value: Boolean) =
         prefs.edit().putBoolean(KEY_NEXT_WORD_PRED, value).apply()
@@ -317,11 +345,13 @@ class ImePreferences(context: Context) {
         private const val KEY_HEIGHT_SCALE = "height_scale_percent"
         private const val KEY_BOTTOM_EXTRA_DP = "bottom_padding_extra_dp"
         private const val KEY_HAPTIC_ENABLED = "haptic_enabled"
+        private const val KEY_SYSTEM_HAPTIC = "system_haptic_mode"
         private const val KEY_HAPTIC_MS = "haptic_duration_ms"
         private const val KEY_SWIPE_THRESHOLD_DP = "swipe_up_threshold_dp"
         private const val KEY_SHOW_SWIPE_HINTS = "show_swipe_hints"
         private const val KEY_UPPERCASE_KEYCAPS = "uppercase_keycaps"
         private const val KEY_SHOW_KEY_POPUP = "show_key_popup"
+        private const val KEY_AUTO_PAIR_PUNCT = "auto_pair_chinese_punct"
         private const val KEY_ONE_HAND_MODE = "one_hand_mode"
         private const val KEY_CHINESE_MODE = "chinese_mode"
         private const val KEY_TRADITIONAL_MODE = "traditional_mode"
@@ -331,6 +361,9 @@ class ImePreferences(context: Context) {
         private const val KEY_AUTO_COMMIT_4 = "auto_commit_4_code"
         private const val KEY_PUSH_COMMIT_5 = "push_commit_5_code"
         private const val KEY_SHOW_WUBI_HINT = "show_wubi_reverse_hint"
+        private const val KEY_PURE_WUBI_Z_REVERSE = "pure_wubi_z_reverse_pinyin"
+        private const val KEY_FUZZY_INITIALS = "fuzzy_initials"
+        private const val KEY_FUZZY_FINALS = "fuzzy_finals"
         private const val KEY_NEXT_WORD_PRED = "next_word_prediction_enabled"
         private const val KEY_THEME_PRESET = "keyboard_theme_preset"
         private const val KEY_SWIPE_OVERRIDES = "swipe_symbol_overrides"

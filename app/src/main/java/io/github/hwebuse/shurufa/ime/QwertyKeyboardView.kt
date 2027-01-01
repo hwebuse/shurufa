@@ -59,6 +59,8 @@ class QwertyKeyboardView(context: Context) : View(context) {
         val kind: KeyKind,
         val char: Char? = null,
         val weight: Float,
+        val lowerLabel: String = char?.toString() ?: "",
+        val upperLabel: String = char?.uppercaseChar()?.toString() ?: "",
         val hitRect: RectF = RectF(),
         val drawRect: RectF = RectF()
     )
@@ -288,9 +290,9 @@ class QwertyKeyboardView(context: Context) : View(context) {
                     KeyKind.LETTER -> {
                         val ch = key.char!!
                         val display = if (config.uppercaseKeycaps || shiftState != ShiftState.OFF) {
-                            ch.uppercaseChar().toString()
+                            key.upperLabel
                         } else {
-                            ch.toString()
+                            key.lowerLabel
                         }
                         if (showHints) {
                             val hint = config.swipeSymbolMap.symbolFor(ch, effectiveChineseMode)
@@ -469,7 +471,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
             KeyKind.LETTER -> {
                 val ch = key.char!!
                 if (config.showKeyPopup) {
-                    val display = if (shiftState != ShiftState.OFF) ch.uppercaseChar().toString() else ch.toString()
+                    val display = if (shiftState != ShiftState.OFF) key.upperLabel else key.lowerLabel
                     listener?.onKeyPopupShow(key.drawRect.centerX(), key.drawRect.top, display, false)
                 }
                 val r = Runnable {
@@ -566,7 +568,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
                     } else if (state.swipeUpActive && -dy < thresholdPx * 0.65f) {
                         state.swipeUpActive = false
                         if (config.showKeyPopup) {
-                            val display = if (shiftState != ShiftState.OFF) ch.uppercaseChar().toString() else ch.toString()
+                            val display = if (shiftState != ShiftState.OFF) key.upperLabel else key.lowerLabel
                             listener?.onKeyPopupShow(key.drawRect.centerX(), key.drawRect.top, display, false)
                         }
                     }
@@ -684,11 +686,7 @@ class QwertyKeyboardView(context: Context) : View(context) {
                         }
                     }
                     else -> {
-                        val out = if (shiftState != ShiftState.OFF) {
-                            ch.uppercaseChar().toString()
-                        } else {
-                            ch.toString()
-                        }
+                        val out = if (shiftState != ShiftState.OFF) key.upperLabel else key.lowerLabel
                         listener?.onCommitText(out)
                         if (shiftState == ShiftState.ONCE) {
                             shiftState = ShiftState.OFF

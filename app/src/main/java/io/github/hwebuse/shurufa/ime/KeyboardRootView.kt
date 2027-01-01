@@ -91,6 +91,9 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
     private var systemLeftInsetPx = 0
     private var systemRightInsetPx = 0
     private var isLandscape = false
+    private var appliedOneHandMode: OneHandMode? = null
+    private val overlayLoc = IntArray(2)
+    private val sourceLoc = IntArray(2)
 
     init {
         clipChildren = false
@@ -275,8 +278,6 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
     }
 
     fun showKeyPopup(sourceView: View, centerXInSource: Float, topYInSource: Float, label: String, accent: Boolean) {
-        val overlayLoc = IntArray(2)
-        val sourceLoc = IntArray(2)
         popupOverlay.getLocationInWindow(overlayLoc)
         sourceView.getLocationInWindow(sourceLoc)
         val cx = sourceLoc[0] - overlayLoc[0] + centerXInSource
@@ -286,6 +287,8 @@ class KeyboardRootView(context: Context) : FrameLayout(context) {
 
     private fun applyOneHandLayout() {
         val mode = if (isLandscape) OneHandMode.OFF else config.oneHandMode
+        if (appliedOneHandMode == mode) return
+        appliedOneHandMode = mode
         bodyRow.removeAllViews()
         when (mode) {
             OneHandMode.OFF -> {

@@ -233,8 +233,9 @@ internal fun NetworkAuditDialog(
                             style = MaterialTheme.typography.labelMedium,
                             color = if (entry.allowed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
+                        val rxText = if (entry.rxBytes >= 0L) "${entry.rxBytes}B" else "分块/压缩"
                         Text(
-                            "${entry.method} ${entry.urlRedacted}\n上行 ${entry.txBytes}B · 下行 ${entry.rxBytes}B · ${entry.durationMs}ms" +
+                            "${entry.method} ${entry.urlRedacted}\n上行 ${entry.txBytes}B · 下行 $rxText · ${entry.durationMs}ms" +
                                 (entry.errorMsg?.let { " · $it" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

@@ -34,4 +34,17 @@ class OpenCcConverterTest {
         assertEquals("後面", converter.toTraditional("后面"))
         assertEquals("皇后的頭髮在後面發財", converter.toTraditional("皇后的头发在后面发财"))
     }
+
+    @Test
+    fun multiCandidateSpaceSeparatedTargets_pickFirstWithoutSplittingBugs() {
+        val phrases = "干净\t乾淨 乾浄\n陕西历史博物馆\t陝西歷史博物館\n"
+        val chars = "干\t乾 幹\n"
+        val converter = OpenCcConverter()
+        converter.loadFromStreams(
+            ByteArrayInputStream(phrases.toByteArray(Charsets.UTF_8)),
+            ByteArrayInputStream(chars.toByteArray(Charsets.UTF_8))
+        )
+        assertEquals("乾淨", converter.toTraditional("干净"))
+        assertEquals("陝西歷史博物館", converter.toTraditional("陕西历史博物馆"))
+    }
 }

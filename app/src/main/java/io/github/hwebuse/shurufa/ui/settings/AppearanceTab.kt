@@ -106,18 +106,39 @@ internal fun AppearanceTabContent(
             checked = config.hapticEnabled,
             onCheckedChange = { checked ->
                 onConfigUpdate { prefs.setHapticEnabled(checked) }
-                if (checked) hapticHelper.performKeyTap(true, config.hapticDurationMs, false)
+                if (checked) hapticHelper.performKeyTap(true, config.hapticDurationMs, false, config.systemHapticMode)
             }
         )
         if (config.hapticEnabled) {
-            Text("震动强度：${config.hapticDurationMs} ms", style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = config.hapticDurationMs.toFloat(),
-                onValueChange = { v -> onConfigUpdate { prefs.setHapticDurationMs(v.roundToInt()) } },
-                onValueChangeFinished = { hapticHelper.performKeyTap(true, config.hapticDurationMs, false) },
-                valueRange = 5f..30f,
-                steps = 24
-            )
+            val hapticModes = listOf(false to "自定义时长", true to "系统清脆")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                hapticModes.forEachIndexed { idx, (isSystem, label) ->
+                    SegmentedButton(
+                        selected = config.systemHapticMode == isSystem,
+                        onClick = { onConfigUpdate { prefs.setSystemHapticMode(isSystem) } },
+                        shape = SegmentedButtonDefaults.itemShape(idx, hapticModes.size)
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                }
+            }
+            if (!config.systemHapticMode) {
+                Spacer(Modifier.height(4.dp))
+                Text("震动强度：${config.hapticDurationMs} ms", style = MaterialTheme.typography.bodySmall)
+                Slider(
+                    value = config.hapticDurationMs.toFloat(),
+                    onValueChange = { v -> onConfigUpdate { prefs.setHapticDurationMs(v.roundToInt()) } },
+                    onValueChangeFinished = { hapticHelper.performKeyTap(true, config.hapticDurationMs, false) },
+                    valueRange = 5f..30f,
+                    steps = 24
+                )
+            } else {
+                Text(
+                    "调用系统 KEYBOARD_TAP / KEYBOARD_PRESS 触感常量，延迟更低、手感更清脆。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
@@ -152,6 +173,12 @@ internal fun AppearanceTabContent(
             subtitle = "上滑触发时高亮显示对应数字/符号",
             checked = config.showKeyPopup,
             onCheckedChange = { onConfigUpdate { prefs.setShowKeyPopup(it) } }
+        )
+        SwitchRow(
+            title = "成对中文标点自动补全",
+            subtitle = "输入 （ 《 “ ‘ 【 时自动补全右半并把光标置中，空对退格同步删除",
+            checked = config.autoPairChinesePunct,
+            onCheckedChange = { onConfigUpdate { prefs.setAutoPairChinesePunct(it) } }
         )
     }
 

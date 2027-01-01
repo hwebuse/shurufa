@@ -126,25 +126,29 @@ object CandidateRanker {
                 CandidateSource.WUBI_WILDCARD -> 1
                 CandidateSource.USER_PHRASE -> 1
                 CandidateSource.WUBI_PREFIX -> 2
-                else -> 3
+                CandidateSource.PINYIN_EXACT -> 3
+                CandidateSource.PINYIN_SENTENCE -> 3
+                else -> 4
             }
             InputMode.PINYIN -> when (source) {
                 CandidateSource.PINYIN_EXACT -> 0
                 CandidateSource.USER_PHRASE -> 0
-                CandidateSource.PINYIN_ABBR -> 1
-                CandidateSource.PINYIN_PREFIX -> 2
-                else -> 3
+                CandidateSource.PINYIN_SENTENCE -> 1
+                CandidateSource.PINYIN_ABBR -> 2
+                CandidateSource.PINYIN_PREFIX -> 3
+                else -> 4
             }
             InputMode.MIXED -> when (source) {
-                // 混输铁律：同编码下五笔命中优先，拼音命中紧随其后
+                // 混输铁律：同编码下五笔命中优先，拼音命中紧随其后，整句紧跟精确词之后
                 CandidateSource.WUBI_EXACT -> 0
                 CandidateSource.WUBI_WILDCARD -> 1
                 CandidateSource.PINYIN_EXACT -> 2
                 CandidateSource.USER_PHRASE -> 2
-                CandidateSource.WUBI_PREFIX -> 3
-                CandidateSource.PINYIN_ABBR -> 4
-                CandidateSource.PINYIN_PREFIX -> 5
-                CandidateSource.DYNAMIC_TIME -> 6
+                CandidateSource.PINYIN_SENTENCE -> 3
+                CandidateSource.WUBI_PREFIX -> 4
+                CandidateSource.PINYIN_ABBR -> 5
+                CandidateSource.PINYIN_PREFIX -> 6
+                CandidateSource.DYNAMIC_TIME -> 7
             }
         }
     }

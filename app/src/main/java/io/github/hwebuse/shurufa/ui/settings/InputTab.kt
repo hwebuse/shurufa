@@ -191,6 +191,24 @@ internal fun InputTabContent(
             checked = config.nextWordPredictionEnabled,
             onCheckedChange = { onConfigUpdate { prefs.setNextWordPredictionEnabled(it) } }
         )
+        SwitchRow(
+            title = "纯五笔 z 键引导临时拼音反查",
+            subtitle = "开启后纯五笔敲 z + 拼音可直接反查汉字与五笔码（2~4 位仍通配）",
+            checked = config.pureWubiZReversePinyin,
+            onCheckedChange = { onConfigUpdate { prefs.setPureWubiZReversePinyin(it) } }
+        )
+        SwitchRow(
+            title = "拼音模糊音：平翘舌（z/c/s ↔ zh/ch/sh）",
+            subtitle = "默认关闭；开启后模糊匹配权重略低于精确拼音",
+            checked = config.fuzzyInitials,
+            onCheckedChange = { onConfigUpdate { prefs.setFuzzyInitials(it) } }
+        )
+        SwitchRow(
+            title = "拼音模糊音：前后鼻音（an/en/in ↔ ang/eng/ing）",
+            subtitle = "默认关闭；最多展开 8 个等价音节变体以保证响应速度",
+            checked = config.fuzzyFinals,
+            onCheckedChange = { onConfigUpdate { prefs.setFuzzyFinals(it) } }
+        )
         HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
         Text(dictSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(

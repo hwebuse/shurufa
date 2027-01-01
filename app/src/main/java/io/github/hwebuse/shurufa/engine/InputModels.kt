@@ -16,6 +16,7 @@ enum class CandidateSource {
     WUBI_WILDCARD,
     WUBI_PREFIX,
     PINYIN_EXACT,
+    PINYIN_SENTENCE,
     PINYIN_ABBR,
     PINYIN_PREFIX,
     USER_PHRASE,
@@ -61,6 +62,9 @@ data class QueryOptions(
     val autoCommit4Code: Boolean = true,
     val pushCommit5Code: Boolean = true,
     val showWubiReverseHint: Boolean = true,
+    val pureWubiZReversePinyin: Boolean = false,
+    val fuzzyInitials: Boolean = false,
+    val fuzzyFinals: Boolean = false,
     val traditionalMode: Boolean = false,
     val maxResults: Int = 80
 )

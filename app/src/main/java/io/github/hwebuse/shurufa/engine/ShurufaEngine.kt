@@ -80,15 +80,54 @@ class ShurufaEngine(context: Context) {
             )
         }
 
-        // 1. 五笔检索（混输模式下：z 在首位优先走全拼；第 2~4 位触发五笔万能通配）
-        val wubiWildcardAllowed = when (options.mode) {
+        // 1. 五笔检索（混输模式下：z 在首位优先走全拼；第 2~4 位触发五笔万能通配；纯五笔可选 z 引导临时拼音反查）
+        val zReversePinyinInWubi = options.mode == InputMode.WUBI &&
+            options.pureWubiZReversePinyin &&
+            rawCode.length >= 2 &&
+            rawCode[0] == 'z' &&
+            'z' !in rawCode.substring(1)
+        val wubiWildcardAllowed = !zReversePinyinInWubi && when (options.mode) {
             InputMode.WUBI -> rawCode.length <= 4 && 'z' in rawCode
             InputMode.MIXED -> rawCode.length in 2..4 && rawCode[0] != 'z' && 'z' in rawCode
             InputMode.PINYIN -> false
         }
 
         var wubiExactCount = 0
-        if (options.mode != InputMode.PINYIN && rawCode.length <= 4) {
+        if (zReversePinyinInWubi) {
+            val pyQuery = rawCode.substring(1)
+            val seenRev = HashSet<String>()
+            val revExact = baseDict.queryPinyinExact(pyQuery, 30)
+            for (r in revExact) {
+                if (!seenRev.add(r.word)) continue
+                collected.add(
+                    Candidate(
+                        word = r.word,
+                        displayWord = formatDisplay(r.word, options.traditionalMode),
+                        code = r.code,
+                        matchedMode = "pinyin",
+                        wubiHint = lookupCachedWubiHint(r.word),
+                        baseWeight = r.weight,
+                        source = CandidateSource.PINYIN_EXACT
+                    )
+                )
+            }
+            if (revExact.size < 12 && pyQuery.length >= 2) {
+                for (r in baseDict.queryPinyinPrefix(pyQuery, 15)) {
+                    if (!seenRev.add(r.word)) continue
+                    collected.add(
+                        Candidate(
+                            word = r.word,
+                            displayWord = formatDisplay(r.word, options.traditionalMode),
+                            code = r.code,
+                            matchedMode = "pinyin",
+                            wubiHint = lookupCachedWubiHint(r.word),
+                            baseWeight = r.weight,
+                            source = CandidateSource.PINYIN_PREFIX
+                        )
+                    )
+                }
+            }
+        } else if (options.mode != InputMode.PINYIN && rawCode.length <= 4) {
             if (wubiWildcardAllowed) {
                 val rows = baseDict.queryWubiWildcard(rawCode, 40)
                 for (r in rows) {
@@ -313,6 +352,50 @@ class ShurufaEngine(context: Context) {
                         isUserCreated = true
                     )
                 )
+            }
+
+            // 可选模糊音扩展（默认关闭，仅查有限变体且权重略低于精确拼音）
+            if (options.fuzzyInitials || options.fuzzyFinals) {
+                val variants = FuzzyPinyinExpander.expand(rawCode, options.fuzzyInitials, options.fuzzyFinals)
+                for (alt in variants) {
+                    for (r in baseDict.queryPinyinExact(alt, 8)) {
+                        if (!seenPy.add(r.word)) continue
+                        collected.add(
+                            Candidate(
+                                word = r.word,
+                                displayWord = formatDisplay(r.word, options.traditionalMode),
+                                code = r.code,
+                                matchedMode = "pinyin",
+                                wubiHint = if (options.showWubiReverseHint) lookupCachedWubiHint(r.word) else null,
+                                baseWeight = (r.weight * 72L) / 100L,
+                                source = CandidateSource.PINYIN_EXACT
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 拼音长句整句拼打（≥ 2 个完整音节时通过 DP 组合成自然整句）
+            if (rawCode.length >= 4 && PinyinSegmenter.isValidPinyinOrPrefix(rawCode)) {
+                val sentenceCache = HashMap<String, Pair<String, Long>?>()
+                val composed = PinyinSentenceComposer.compose(rawCode) { segCode ->
+                    sentenceCache.getOrPut(segCode) {
+                        baseDict.queryPinyinExact(segCode, 1).firstOrNull()?.let { it.word to it.weight }
+                    }
+                }
+                if (composed != null && composed.first !in seenPy) {
+                    collected.add(
+                        Candidate(
+                            word = composed.first,
+                            displayWord = formatDisplay(composed.first, options.traditionalMode),
+                            code = rawCode,
+                            matchedMode = "pinyin",
+                            wubiHint = if (options.showWubiReverseHint) "整句" else null,
+                            baseWeight = composed.second,
+                            source = CandidateSource.PINYIN_SENTENCE
+                        )
+                    )
+                }
             }
         }
 

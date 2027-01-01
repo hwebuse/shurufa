@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -17,6 +18,7 @@ import android.widget.Toast
 import io.github.hwebuse.shurufa.config.ImeConfig
 import io.github.hwebuse.shurufa.config.ImePreferences
 import io.github.hwebuse.shurufa.config.KeyboardPalette
+import io.github.hwebuse.shurufa.config.KeyboardThemePreset
 import io.github.hwebuse.shurufa.config.OneHandMode
 import io.github.hwebuse.shurufa.data.ClipboardDbHelper
 import io.github.hwebuse.shurufa.data.ClipboardFilter
@@ -73,6 +75,8 @@ class ShurufaInputMethodService :
     private val predictionGeneration = AtomicLong(0L)
 
     private var config: ImeConfig = ImeConfig()
+    private var appliedThemePreset: KeyboardThemePreset? = null
+    private val insetLoc = IntArray(2)
     private var fieldProfile: InputFieldClassifier.FieldProfile = InputFieldClassifier.classify(null)
     private var currentPanel: KeyboardRootView.PanelMode = KeyboardRootView.PanelMode.QWERTY
     private var shiftState: QwertyKeyboardView.ShiftState = QwertyKeyboardView.ShiftState.OFF
@@ -152,9 +156,8 @@ class ShurufaInputMethodService :
         super.onComputeInsets(outInsets)
         val root = rootView ?: return
         if (root.height > 0 && !isFullscreenMode) {
-            val loc = IntArray(2)
-            root.getLocationInWindow(loc)
-            val top = loc[1].coerceAtLeast(0)
+            root.getLocationInWindow(insetLoc)
+            val top = insetLoc[1].coerceAtLeast(0)
             outInsets.contentTopInsets = top
             outInsets.visibleTopInsets = top
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_VISIBLE
@@ -164,6 +167,7 @@ class ShurufaInputMethodService :
     override fun onCreateInputView(): View {
         val root = KeyboardRootView(this)
         rootView = root
+        appliedThemePreset = null
         bindListeners(root)
         syncViews()
         return root
@@ -204,11 +208,26 @@ class ShurufaInputMethodService :
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        appliedThemePreset = null
         rootView?.applyPalette(KeyboardPalette.fromContext(this, config.keyboardThemePreset))
+        appliedThemePreset = config.keyboardThemePreset
         syncViews()
     }
 
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences?, key: String?) {
+        // 忽略不影响键盘渲染与输入引擎的键（如最近 Emoji、更新检查时间戳/ETag、同步仓库地址等）
+        if (key != null && (
+                key == "recent_emojis" ||
+                    key == "github_sync_repo" ||
+                    key.startsWith("update_check_") ||
+                    key.startsWith("last_update_check_") ||
+                    key.startsWith("cached_rel_") ||
+                    key == "skipped_update_tag" ||
+                    key.startsWith("media_")
+                )
+        ) {
+            return
+        }
         config = prefs.load()
         if (effectiveChineseMode() && composingBuffer.isNotEmpty()) {
             triggerEngineQuery()
@@ -314,7 +333,10 @@ class ShurufaInputMethodService :
     private fun syncViews() {
         val root = rootView ?: return
         val landscape = isLandscapeNow()
-        root.applyPalette(KeyboardPalette.fromContext(this, config.keyboardThemePreset))
+        if (appliedThemePreset != config.keyboardThemePreset) {
+            root.applyPalette(KeyboardPalette.fromContext(this, config.keyboardThemePreset))
+            appliedThemePreset = config.keyboardThemePreset
+        }
         root.applyLayoutConfig(config, landscape)
         root.showPanel(currentPanel)
         val activeComposing = !fieldProfile.isPassword && composingBuffer.isNotEmpty()
@@ -781,7 +803,16 @@ class ShurufaInputMethodService :
                     refreshToolbarAndPanel()
                     return
                 }
-                currentInputConnection?.commitText(text, 1)
+                val ic = currentInputConnection ?: return
+                if (config.autoPairChinesePunct && !fieldProfile.isPassword && effectiveChineseMode()) {
+                    val paired = GraphemeUtils.pairedExpansion(text)
+                    if (paired != null) {
+                        ic.commitText(paired, 1)
+                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+                        return
+                    }
+                }
+                ic.commitText(text, 1)
             }
 
             override fun onShiftChanged(state: QwertyKeyboardView.ShiftState) {
@@ -883,11 +914,11 @@ class ShurufaInputMethodService :
             }
 
             override fun onHaptic(isFunctionKey: Boolean) {
-                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey)
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey, config.systemHapticMode, root.qwertyView)
             }
 
             override fun onHapticTick() {
-                hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
+                hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs, config.systemHapticMode, root.qwertyView)
             }
         }
 
@@ -900,7 +931,16 @@ class ShurufaInputMethodService :
                     refreshToolbarAndPanel()
                     return
                 }
-                currentInputConnection?.commitText(text, 1)
+                val ic = currentInputConnection ?: return
+                if (config.autoPairChinesePunct && !fieldProfile.isPassword && effectiveChineseMode()) {
+                    val paired = GraphemeUtils.pairedExpansion(text)
+                    if (paired != null) {
+                        ic.commitText(paired, 1)
+                        sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+                        return
+                    }
+                }
+                ic.commitText(text, 1)
             }
 
             override fun onBackspaceTap() = deleteOneGrapheme(recordUndo = false)
@@ -917,11 +957,11 @@ class ShurufaInputMethodService :
             override fun onEnterPressed() = handleEnterAction()
 
             override fun onHaptic(isFunctionKey: Boolean) {
-                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey)
+                hapticHelper.performKeyTap(config.hapticEnabled, config.hapticDurationMs, isFunctionKey, config.systemHapticMode, root.numericView)
             }
 
             override fun onHapticTick() {
-                hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs)
+                hapticHelper.performTick(config.hapticEnabled, config.hapticDurationMs, config.systemHapticMode, root.numericView)
             }
         }
     }
@@ -1193,16 +1233,29 @@ class ShurufaInputMethodService :
             return
         }
 
-        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val before = ic.getTextBeforeCursor(16, 0)?.toString().orEmpty()
         if (before.isEmpty()) {
             if (!recordUndo) {
                 sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
             return
         }
-        val codePoint = Character.codePointBefore(before, before.length)
-        val charCount = Character.charCount(codePoint)
-        val deletedChunk = before.substring(before.length - charCount)
+        // 成对空标点退格同步删除右半（如 （|） -> 删除后为空）
+        if (!recordUndo && config.autoPairChinesePunct && !fieldProfile.isPassword && before.isNotEmpty()) {
+            val afterOne = ic.getTextAfterCursor(1, 0)?.toString().orEmpty()
+            val beforeOne = before.takeLast(1)
+            if (GraphemeUtils.isEmptyPairAroundCursor(beforeOne, afterOne)) {
+                ic.deleteSurroundingText(1, 1)
+                return
+            }
+        }
+        val startIdx = GraphemeUtils.lastGraphemeStart(before) { text, endOffset ->
+            val it = BreakIterator.getCharacterInstance()
+            it.setText(text)
+            it.preceding(endOffset)
+        }
+        val charCount = (before.length - startIdx).coerceAtLeast(1)
+        val deletedChunk = before.substring(startIdx)
 
         if (recordUndo && !fieldProfile.isPassword) {
             undoBuffer.insert(0, deletedChunk)
